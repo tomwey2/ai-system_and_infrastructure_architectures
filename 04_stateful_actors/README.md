@@ -1,2 +1,3 @@
-## Stateful-Actor- / Edge-Session-Architektur (z. B. Cloudflare Durable Objects, Ray Actors)
-Jede laufende Agenten-Session entspricht einem eigenen, adressierbaren Actor im Arbeitsspeicher mit lokal persistiertem Zustand. Frontend und Actor kommunizieren bidirektional über WebSockets oder WebRTC. Das eliminiert Broker-Hops und ist der Standard für Echtzeit-Voice-Agenten (Barge-in / Unterbrechbarkeit) sowie kollaborative Multi-User-Canvas-Anwendungen.
+# Stateful Actor / Edge Session Architecture (e.g., Cloudflare Durable Objects, Ray Actors)
+
+Each active agent session corresponds to its own addressable in-memory actor with locally persisted state. The frontend and actor communicate bidirectionally over WebSockets or WebRTC. This eliminates broker hops and is the standard architecture for real-time voice agents (barge-in / interruptibility) as well as collaborative multi-user canvas applications.

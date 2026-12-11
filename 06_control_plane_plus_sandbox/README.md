@@ -1,2 +1,3 @@
-## Control-Plane / Sandboxed-Execution-Architektur (z. B. Firecracker MicroVMs, E2B, Docker-per-Session)
-Pflichtarchitektur für Coding- und Computer-Use-Agenten, die generierten Code, Shell-Befehle oder Browser ausführen. Die Orchestrierung (Control Plane) läuft strikt getrennt von ephemeren, netzwerklich isolierten Ausführungs-Sandboxen (Data Plane), die über RPC oder MCP angebunden sind.
+# Control Plane / Sandboxed Execution Architecture (e.g., Firecracker MicroVMs, E2B, Docker-per-Session)
+
+A mandatory architecture for coding and computer-use agents that execute generated code, shell commands, or browser sessions. Orchestration (Control Plane) runs strictly isolated from ephemeral, network-isolated execution sandboxes (Data Plane), which are connected via RPC or MCP.

@@ -5,25 +5,13 @@ import logging
 import time
 import uuid
 from collections.abc import AsyncGenerator, AsyncIterator
-from contextlib import asynccontextmanager
 
-import httpx
-from fastapi import FastAPI, HTTPException, Request, status
-from fastapi.middleware.cors import CORSMiddleware
+from fastapi import APIRouter, HTTPException, Request, status
 from fastapi.responses import StreamingResponse
 
-from .provider import (
-    LLMProvider,
-    MockLLMProvider,
-    OpenAICompatibleProvider,
-    UpstreamProviderError,
-    retrieve_context,
-)
+from .provider import LLMProvider, UpstreamProviderError, retrieve_context
 from .schemas import (
-    CORS_ORIGINS,
     DISCONNECT_POLL_SECONDS,
-    LLM_API_KEY,
-    LLM_BASE_URL,
     MAX_CONCURRENT_STREAMS,
     SSE_KEEPALIVE_SECONDS,
     STREAM_TIMEOUT_SECONDS,
@@ -33,56 +21,9 @@ from .schemas import (
     HealthResponse,
 )
 
-logging.basicConfig(level=logging.INFO, format="%(asctime)s [BFF] %(levelname)s %(message)s")
 logger = logging.getLogger(__name__)
 
-
-@asynccontextmanager
-async def lifespan(app: FastAPI):
-    http_client = httpx.AsyncClient(
-        timeout=httpx.Timeout(
-            connect=5.0,
-            read=TTFT_TIMEOUT_SECONDS,
-            write=10.0,
-            pool=5.0,
-        ),
-        limits=httpx.Limits(
-            max_connections=MAX_CONCURRENT_STREAMS + 10,
-            max_keepalive_connections=MAX_CONCURRENT_STREAMS,
-        ),
-    )
-
-    if LLM_API_KEY:
-        provider: LLMProvider = OpenAICompatibleProvider(
-            client=http_client,
-            base_url=LLM_BASE_URL,
-            api_key=LLM_API_KEY,
-        )
-        logger.info("Configured upstream provider: openai-compatible (%s)", LLM_BASE_URL)
-    else:
-        provider = MockLLMProvider()
-        logger.info("Configured upstream provider: mock (set LLM_API_KEY to use a live API)")
-
-    app.state.http_client = http_client
-    app.state.provider = provider
-    app.state.active_streams = 0
-
-    try:
-        yield
-    finally:
-        await http_client.aclose()
-
-
-app = FastAPI(title="Direct Streaming BFF / API Proxy", lifespan=lifespan)
-
-# Allow the independently hosted static frontend (e.g., localhost:3000 or a CDN origin) to call the API.
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=CORS_ORIGINS,
-    allow_methods=["GET", "POST", "OPTIONS"],
-    allow_headers=["Content-Type", "Authorization"],
-    expose_headers=["X-Request-ID"],
-)
+router = APIRouter()
 
 
 def format_sse(event_type: EventType, payload: dict) -> str:
@@ -99,7 +40,7 @@ async def _next_token(stream: AsyncGenerator[str, None]) -> str:
     return await anext(stream)
 
 
-@app.get("/health", response_model=HealthResponse)
+@router.get("/health", response_model=HealthResponse)
 async def health(request: Request) -> HealthResponse:
     provider: LLMProvider = request.app.state.provider
     return HealthResponse(
@@ -110,7 +51,7 @@ async def health(request: Request) -> HealthResponse:
     )
 
 
-@app.post("/api/v1/chat/stream")
+@router.post("/api/v1/chat/stream")
 async def stream_chat(payload: ChatStreamRequest, request: Request) -> StreamingResponse:
     """
     Single-hop synchronous streaming endpoint (BFF pattern).

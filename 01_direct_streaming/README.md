@@ -36,10 +36,10 @@ The repository layout mirrors the system topology by keeping the stateless FastA
 
 | File | Component | Responsibility | Key Mechanisms Shown |
 | --- | --- | --- | --- |
-| [`backend/__init__.py`](./backend/__init__.py) | Backend (BFF) | ASGI package entrypoint | Re-exports the FastAPI `app` (`uvicorn backend:app`) |
+| [`backend/__init__.py`](./backend/__init__.py) | Backend (BFF) | App factory & lifecycle | FastAPI `app`, `lifespan` (pooled `httpx.AsyncClient` & provider wiring), scoped `CORSMiddleware`, router registration |
 | [`backend/schemas.py`](./backend/schemas.py) | Backend (BFF) | Config & API contracts | Guardrails (`MAX_CONCURRENT_STREAMS`, TTFT/stream timeouts, `CORS_ORIGINS`), `EventType` enum, Pydantic schemas |
 | [`backend/provider.py`](./backend/provider.py) | Backend (BFF) | Upstream LLM & RAG adapter | `MockLLMProvider` (with early-abort logging), pooled `OpenAICompatibleProvider` (`httpx.AsyncClient.stream`), fast RAG helper |
-| [`backend/api.py`](./backend/api.py) | Backend (BFF) | Pure REST/SSE streaming proxy | Scoped CORS, admission control (`503`), `POST` → SSE 1:1 relay, non-cancelling keepalive loop, disconnect upstream abort (`aclose`), typed mid-stream errors |
+| [`backend/api.py`](./backend/api.py) | Backend (BFF) | HTTP / SSE route handlers | `APIRouter` (`/health`, `/api/v1/chat/stream`), admission control (`503`), `POST` → SSE 1:1 relay, keepalive loop, disconnect upstream abort (`aclose`), typed mid-stream errors |
 | [`frontend/index.html`](./frontend/index.html) | Frontend (Client) | Standalone static browser UI | Zero-build HTML/JS client using `POST` + `fetch()` `ReadableStream`, `AbortController` (*Stop* button), RAG toggle, live TTFT telemetry |
 
 ### Run Locally

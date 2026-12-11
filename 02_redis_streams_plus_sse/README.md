@@ -257,6 +257,18 @@ data: {"run_id":"01JEX...","status":"completed","result_url":"/api/v1/runs/01JEX
 
 ---
 
+## Typical Use Cases
+
+Use **Redis Streams + SSE** whenever an AI run takes longer than a single HTTP request (tens of seconds to several minutes), performs multiple visible steps, and must survive page refreshes, mobile network switches, or backend deploys without introducing a full durable workflow cluster:
+
+- **Multi-Step Web Research & Synthesis Agents:** Agents that plan sub-queries, fetch multiple web/API sources, rank evidence, and stream a structured report while displaying live progress (`step.started` → `llm.delta`) across tab reloads.
+- **Structured Document Analysis & Extraction Pipelines:** Uploading contracts, RFPs, or financial filings where a worker runs OCR/chunking, parallel LLM checks, and schema validation over 1–5 minutes while streaming intermediate findings to the browser.
+- **SQL / BI & Data-Copilot Workflows:** Multi-step assistants that inspect schemas, draft SQL, run read-only queries, verify results, and stream a narrative explanation—benefiting from cooperative cancellation and independent worker scaling.
+- **Mobile & Flaky-Network AI Apps:** Consumer or field-service apps where switching between Wi-Fi and cellular or backgrounding the app drops the SSE socket; `Last-Event-ID` resumes the exact token stream gaplessly on any stateless API pod.
+- **Token Streaming Side-Channel for Durable Engines:** Pairing Redis Streams + SSE with [**03 · Durable Execution**](../03_durable_execution/README.md) so Temporal manages multi-day durability while Redis Streams delivers sub-second LLM token deltas to live viewers.
+
+---
+
 ## Trade-Offs & Boundaries
 
 ### Strengths

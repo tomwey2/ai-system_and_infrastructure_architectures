@@ -307,6 +307,25 @@ data: {"workflow_id":"agent-9f3c2a1b4d8e","phase":"WAITING_FOR_APPROVAL","revisi
 
 ---
 
+## Typical Use Cases
+
+Use **Durable Execution** whenever workflows are **multi-step, long-lived, expensive to re-run, or execute business-critical side effects** where a crash or timeout mid-run cannot simply be discarded.
+
+### AI & Agentic Workloads
+- **Human-in-the-Loop (HITL) Approval Agents:** An agent analyzes a support ticket, invoice, or security alert, proposes a concrete external action (refund, contract change, firewall update), and pauses for hours or days awaiting *Approve / Revise / Reject* without pinning worker resources.
+- **Long-Running Deep Research, Coding & Verification Loops:** Multi-stage agents running 10–50 steps (retrieval, synthesis, code generation, test execution, reflection). If step 18 hits an LLM `429` rate limit or a worker restarts, steps 1–17 are replayed from Event History instead of re-executed and re-billed.
+- **Enterprise Action Agents with Saga Guarantees:** Agents mutating multiple external systems (creating a ticket, reserving budget, updating a CRM, emailing a customer) where a downstream failure must deterministically roll back earlier steps.
+- **Large-Scale Document & Media Ingestion Pipelines:** Orchestrating thousands of parallel OCR, transcription, chunking, embedding, and vector-indexing jobs with fine-grained rate limits, automatic retries, and full auditability.
+- **Multi-Day Follow-Up & Concierge Agents:** Onboarding, sales, or collections agents that act today, sleep durably for 3 days via a durable timer, wait for an inbound email/webhook signal, and decide the next action based on accumulated context.
+
+### Classic Distributed Backend Workflows
+- **Payments, Checkout & Financial Operations:** Money transfers, refunds, billing cycles, and KYC verification requiring strict idempotency, audit trails, and Saga rollbacks.
+- **Cloud & Infrastructure Provisioning:** Multi-minute orchestration across external cloud APIs (provisioning clusters, DNS, TLS certificates, database migrations, and health checks).
+- **Subscription & Customer Lifecycle Management:** Trial reminders, dunning retries over days/weeks, and automated plan transitions expressed as one readable function instead of fragile cron jobs and status tables.
+- **CI/CD & Progressive Rollouts:** Canary deployments with automated metric gates, manual Go/No-Go pauses, and deterministic rollbacks.
+
+---
+
 ## Trade-Offs & Boundaries
 
 ### Strengths

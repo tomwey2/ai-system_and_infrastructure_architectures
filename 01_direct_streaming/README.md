@@ -243,6 +243,18 @@ data: {"request_id":"a3f9...","code":"stream_timeout","message":"Request exceede
 
 ---
 
+## Typical Use Cases
+
+Use **Direct Streaming (BFF)** whenever low Time-To-First-Token (TTFT) and minimal infrastructure matter more than surviving client disconnects or running long background tasks:
+
+- **Interactive Chat Assistants & Support Copilots:** Single-turn or multi-turn chat interfaces (internal knowledge bots, customer-facing helpdesk widgets) where responses complete within 3–25 seconds and users expect immediate token output.
+- **Inline Writing, Summarization & Translation Tools:** In-editor "rewrite", "summarize selection", or "explain this clause" actions where cancelling the popup should immediately stop token generation and billing.
+- **Fast Single-Step RAG Q&A:** Documentation search or enterprise Q&A backed by a sub-second vector/hybrid retrieval step (< 300 ms) followed directly by one streaming LLM synthesis call.
+- **IDE & Code-Completion Sidebars:** Lightweight inline code explanations, SQL query helpers, or commit-message generators that require server-side API key isolation, prompt guardrails, and usage metering without a broker or worker tier.
+- **MVPs & Early Prototypes:** The fastest production-safe baseline for shipping an LLM feature—upgrade to Pattern 02 or 03 only once runtimes, multi-step tool chains, or disconnect resilience justify the added infrastructure.
+
+---
+
 ## Trade-Offs & Boundaries
 
 ### Strengths

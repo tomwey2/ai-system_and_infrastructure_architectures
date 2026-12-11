@@ -1,0 +1,608 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>02 · Redis Streams + SSE — Minimal Frontend</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #0f172a;
+      --panel: #1e293b;
+      --border: #334155;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --accent-hover: #0ea5e9;
+      --danger: #ef4444;
+      --danger-hover: #dc2626;
+      --ok: #22c55e;
+      --warn: #f59e0b;
+    }
+
+    @media (prefers-color-scheme: light) {
+      :root {
+        --bg: #f8fafc;
+        --panel: #ffffff;
+        --border: #cbd5e1;
+        --text: #0f172a;
+        --muted: #475569;
+        --accent: #0284c7;
+        --accent-hover: #0369a1;
+      }
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      justify-content: center;
+      padding: 1.5rem 1rem;
+    }
+
+    .app {
+      width: 100%;
+      max-width: 900px;
+      display: flex;
+      flex-direction: column;
+      gap: 1rem;
+    }
+
+    .card {
+      padding: 1rem 1.25rem;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+    }
+
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 0.75rem;
+    }
+
+    header h1 {
+      margin: 0;
+      font-size: 1.15rem;
+    }
+
+    header p {
+      margin: 0.2rem 0 0;
+      font-size: 0.85rem;
+      color: var(--muted);
+    }
+
+    input[type="url"], input[type="text"], textarea {
+      padding: 0.45rem 0.65rem;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--text);
+      font-family: inherit;
+      font-size: 0.88rem;
+    }
+
+    .mono {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 0.8rem;
+    }
+
+    form {
+      display: flex;
+      flex-direction: column;
+      gap: 0.65rem;
+    }
+
+    textarea {
+      width: 100%;
+      min-height: 60px;
+      resize: vertical;
+    }
+
+    .row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.5rem;
+    }
+
+    .row.between {
+      justify-content: space-between;
+    }
+
+    button {
+      padding: 0.48rem 0.9rem;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--text);
+      font: inherit;
+      font-size: 0.85rem;
+      font-weight: 500;
+      cursor: pointer;
+    }
+
+    button:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    button.primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #ffffff;
+    }
+    button.primary:hover:not(:disabled) { background: var(--accent-hover); }
+
+    button.warn {
+      background: var(--warn);
+      border-color: var(--warn);
+      color: #0f172a;
+    }
+
+    button.danger {
+      background: var(--danger);
+      border-color: var(--danger);
+      color: #ffffff;
+    }
+    button.danger:hover:not(:disabled) { background: var(--danger-hover); }
+
+    .status-grid {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.75rem 1.25rem;
+      font-size: 0.8rem;
+      color: var(--muted);
+    }
+
+    .status-grid strong { color: var(--text); }
+
+    .progress-track {
+      height: 8px;
+      border-radius: 999px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      overflow: hidden;
+      margin-top: 0.65rem;
+    }
+
+    .progress-fill {
+      height: 100%;
+      width: 0%;
+      background: var(--accent);
+      transition: width 0.25s ease;
+    }
+
+    .output-box {
+      min-height: 110px;
+      padding: 0.85rem;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      white-space: pre-wrap;
+      word-break: break-word;
+      line-height: 1.55;
+      font-size: 0.93rem;
+      margin-top: 0.6rem;
+    }
+
+    .section-title {
+      margin: 0 0 0.5rem;
+      font-size: 0.88rem;
+      color: var(--muted);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .event-log {
+      max-height: 220px;
+      overflow-y: auto;
+      padding: 0.65rem;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      display: flex;
+      flex-direction: column;
+      gap: 0.35rem;
+    }
+
+    .event-item {
+      display: flex;
+      gap: 0.5rem;
+      align-items: baseline;
+      line-height: 1.35;
+    }
+
+    .event-id {
+      color: var(--accent);
+      cursor: pointer;
+      white-space: nowrap;
+      text-decoration: underline dotted;
+    }
+
+    .event-name {
+      color: var(--ok);
+      white-space: nowrap;
+      font-weight: 600;
+    }
+
+    .event-data {
+      color: var(--muted);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .hint {
+      font-size: 0.78rem;
+      color: var(--muted);
+      margin-top: 0.4rem;
+    }
+
+    .reconnect-bar input[type="text"] {
+      width: 195px;
+    }
+  </style>
+</head>
+<body>
+  <main class="app">
+    <header class="card">
+      <div>
+        <h1>02 · Redis Streams + SSE</h1>
+        <p>Standalone client: <code>POST /runs</code> (202) + resumable SSE (<code>Last-Event-ID</code>) + cooperative cancel</p>
+      </div>
+      <input id="apiBase" class="mono" type="url" value="http://localhost:8000" aria-label="Backend API base URL" />
+    </header>
+
+    <section class="card">
+      <form id="runForm">
+        <textarea
+          id="promptInput"
+          placeholder="Describe a workflow task… (e.g., Explain Redis Streams for LLM workflows)"
+          required
+        >Explain Redis Streams for LLM workflows</textarea>
+        <div class="row between">
+          <div class="row">
+            <button type="submit" id="startBtn" class="primary">Start Run (POST 202)</button>
+            <button type="button" id="disconnectBtn" class="warn" disabled>Disconnect SSE</button>
+            <button type="button" id="cancelBtn" class="danger" disabled>Cancel Run</button>
+            <button type="button" id="statusBtn" disabled>Fetch Status (Fallback)</button>
+          </div>
+        </div>
+      </form>
+    </section>
+
+    <section class="card">
+      <div class="status-grid mono">
+        <span>Run ID: <strong id="tRunId">—</strong></span>
+        <span>Workflow: <strong id="tState">Idle</strong></span>
+        <span>Step: <strong id="tStep">—</strong></span>
+        <span>SSE: <strong id="tSse">Closed</strong></span>
+        <span>Last-Event-ID: <strong id="tLastId">—</strong></span>
+      </div>
+
+      <div class="progress-track">
+        <div id="progressFill" class="progress-fill"></div>
+      </div>
+
+      <div class="row reconnect-bar" style="margin-top: 0.85rem;">
+        <label class="mono" for="cursorInput" style="color: var(--muted);">Replay cursor:</label>
+        <input id="cursorInput" class="mono" type="text" placeholder="0-0 or Redis stream ID" />
+        <button type="button" id="reconnectBtn" disabled>Reconnect (Last-Event-ID)</button>
+        <button type="button" id="replayAllBtn" disabled>Replay from 0-0</button>
+      </div>
+      <div class="hint">
+        Tip: Click <strong>Disconnect SSE</strong> mid-run (the worker keeps running in Redis!), then click <strong>Reconnect (Last-Event-ID)</strong> to receive missed events without gaps. Click any Stream ID in the log below to replay from that exact point.
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="section-title">
+        <span>Streamed Output (<code>llm.delta</code>)</span>
+        <span id="fallbackBadge" class="mono"></span>
+      </div>
+      <div id="outputBox" class="output-box">Start a run to stream workflow state transitions and batched LLM tokens.</div>
+    </section>
+
+    <section class="card">
+      <div class="section-title">
+        <span>SSE Event Log (Redis Stream IDs)</span>
+        <button type="button" id="clearLogBtn" style="padding: 0.2rem 0.55rem; font-size: 0.75rem;">Clear Log</button>
+      </div>
+      <div id="eventLog" class="event-log mono"></div>
+    </section>
+  </main>
+
+  <script>
+    const apiBaseEl = document.getElementById("apiBase");
+    const runForm = document.getElementById("runForm");
+    const promptInput = document.getElementById("promptInput");
+    const startBtn = document.getElementById("startBtn");
+    const disconnectBtn = document.getElementById("disconnectBtn");
+    const cancelBtn = document.getElementById("cancelBtn");
+    const statusBtn = document.getElementById("statusBtn");
+    const reconnectBtn = document.getElementById("reconnectBtn");
+    const replayAllBtn = document.getElementById("replayAllBtn");
+    const clearLogBtn = document.getElementById("clearLogBtn");
+    const cursorInput = document.getElementById("cursorInput");
+
+    const tRunId = document.getElementById("tRunId");
+    const tState = document.getElementById("tState");
+    const tStep = document.getElementById("tStep");
+    const tSse = document.getElementById("tSse");
+    const tLastId = document.getElementById("tLastId");
+    const progressFill = document.getElementById("progressFill");
+    const outputBox = document.getElementById("outputBox");
+    const fallbackBadge = document.getElementById("fallbackBadge");
+    const eventLog = document.getElementById("eventLog");
+
+    let activeRunId = null;
+    let lastEventId = null;
+    let sseAbortController = null;
+    let outputText = "";
+
+    function getApiBase() {
+      return apiBaseEl.value.trim().replace(/\/+$/, "");
+    }
+
+    function updateButtons() {
+      const hasRun = Boolean(activeRunId);
+      const isConnected = Boolean(sseAbortController);
+      disconnectBtn.disabled = !isConnected;
+      reconnectBtn.disabled = !hasRun || isConnected;
+      replayAllBtn.disabled = !hasRun || isConnected;
+      cancelBtn.disabled = !hasRun;
+      statusBtn.disabled = !hasRun;
+    }
+
+    function appendEventLog(id, eventName, dataObj) {
+      const row = document.createElement("div");
+      row.className = "event-item";
+
+      const idEl = document.createElement("span");
+      idEl.className = "event-id";
+      idEl.textContent = id || "—";
+      idEl.title = "Click to set as Last-Event-ID replay cursor";
+      if (id) {
+        idEl.addEventListener("click", () => {
+          cursorInput.value = id;
+        });
+      }
+
+      const nameEl = document.createElement("span");
+      nameEl.className = "event-name";
+      nameEl.textContent = eventName;
+
+      const dataEl = document.createElement("span");
+      dataEl.className = "event-data";
+      dataEl.textContent = JSON.stringify(dataObj);
+
+      row.appendChild(idEl);
+      row.appendChild(nameEl);
+      row.appendChild(dataEl);
+      eventLog.appendChild(row);
+      eventLog.scrollTop = eventLog.scrollHeight;
+    }
+
+    /**
+     * Resumable SSE consumer over fetch() + ReadableStream.
+     * Using fetch() instead of native EventSource lets us pass both Authorization
+     * headers and an explicit Last-Event-ID header on manual or automatic reconnects.
+     */
+    async function subscribeToRun(runId, resumeFromId = null, resetOutput = false) {
+      if (sseAbortController) {
+        sseAbortController.abort();
+      }
+
+      if (resetOutput) {
+        outputText = "";
+        outputBox.textContent = "";
+      }
+
+      sseAbortController = new AbortController();
+      tSse.textContent = resumeFromId ? `Reconnecting (> ${resumeFromId})` : "Connecting…";
+      updateButtons();
+
+      const headers = {};
+      if (resumeFromId) {
+        headers["Last-Event-ID"] = resumeFromId;
+      }
+
+      try {
+        const response = await fetch(`${getApiBase()}/api/v1/runs/${runId}/events`, {
+          method: "GET",
+          headers,
+          signal: sseAbortController.signal,
+        });
+
+        if (!response.ok) {
+          throw new Error(`HTTP ${response.status}: ${await response.text()}`);
+        }
+
+        tSse.textContent = "Open";
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder("utf-8");
+        let buffer = "";
+
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+
+          buffer += decoder.decode(value, { stream: true }).replace(/\r\n/g, "\n");
+          let boundary = buffer.indexOf("\n\n");
+
+          while (boundary !== -1) {
+            const rawFrame = buffer.slice(0, boundary);
+            buffer = buffer.slice(boundary + 2);
+            boundary = buffer.indexOf("\n\n");
+
+            if (!rawFrame.trim()) continue;
+
+            let frameId = null;
+            let eventName = "message";
+            const dataLines = [];
+
+            for (const line of rawFrame.split("\n")) {
+              if (line.startsWith(":")) {
+                appendEventLog(null, ":keepalive", {});
+                continue;
+              }
+              if (line.startsWith("id:")) {
+                frameId = line.slice("id:".length).trim();
+              } else if (line.startsWith("event:")) {
+                eventName = line.slice("event:".length).trim();
+              } else if (line.startsWith("data:")) {
+                dataLines.push(line.slice("data:".length).trimStart());
+              }
+            }
+
+            if (dataLines.length === 0) continue;
+            const payload = JSON.parse(dataLines.join("\n"));
+
+            if (frameId) {
+              lastEventId = frameId;
+              tLastId.textContent = frameId;
+              cursorInput.value = frameId;
+            }
+
+            appendEventLog(frameId, eventName, payload);
+
+            if (eventName === "workflow.started") {
+              tState.textContent = "RUNNING";
+              progressFill.style.width = "10%";
+            } else if (eventName === "step.started") {
+              tStep.textContent = payload.step || "—";
+              if (typeof payload.progress === "number") {
+                progressFill.style.width = `${Math.round(payload.progress * 100)}%`;
+              }
+            } else if (eventName === "llm.delta") {
+              outputText += payload.delta || "";
+              outputBox.textContent = outputText;
+            } else if (eventName === "workflow.completed") {
+              tState.textContent = "COMPLETED";
+              progressFill.style.width = "100%";
+            } else if (eventName === "workflow.cancelled") {
+              tState.textContent = "CANCELLED";
+            } else if (eventName === "workflow.failed") {
+              tState.textContent = "FAILED";
+            }
+          }
+        }
+
+        tSse.textContent = "Closed (terminal)";
+      } catch (err) {
+        if (err.name === "AbortError") {
+          tSse.textContent = "Disconnected (worker keeps running)";
+        } else {
+          tSse.textContent = `Error: ${err.message}`;
+          appendEventLog(null, "client.error", { message: err.message });
+        }
+      } finally {
+        sseAbortController = null;
+        updateButtons();
+      }
+    }
+
+    runForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const prompt = promptInput.value.trim();
+      if (!prompt) return;
+
+      fallbackBadge.textContent = "";
+      outputText = "";
+      outputBox.textContent = "Queued — waiting for worker…";
+      progressFill.style.width = "0%";
+      tStep.textContent = "—";
+      tLastId.textContent = "—";
+      lastEventId = null;
+      cursorInput.value = "";
+      eventLog.innerHTML = "";
+
+      try {
+        const res = await fetch(`${getApiBase()}/api/v1/runs`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ prompt }),
+        });
+
+        if (!res.ok) {
+          throw new Error(`HTTP ${res.status}: ${await res.text()}`);
+        }
+
+        const data = await res.json();
+        activeRunId = data.run_id;
+        tRunId.textContent = activeRunId;
+        tState.textContent = data.status;
+        appendEventLog(null, "http.202_accepted", data);
+        updateButtons();
+
+        await subscribeToRun(activeRunId, null, true);
+      } catch (err) {
+        tState.textContent = "ERROR";
+        outputBox.textContent = `Failed to create run: ${err.message}`;
+      }
+    });
+
+    disconnectBtn.addEventListener("click", () => {
+      if (sseAbortController) {
+        sseAbortController.abort();
+      }
+    });
+
+    reconnectBtn.addEventListener("click", () => {
+      if (!activeRunId) return;
+      const cursor = cursorInput.value.trim() || lastEventId || "0-0";
+      const resetOutput = cursor === "0-0";
+      subscribeToRun(activeRunId, cursor, resetOutput);
+    });
+
+    replayAllBtn.addEventListener("click", () => {
+      if (!activeRunId) return;
+      cursorInput.value = "0-0";
+      subscribeToRun(activeRunId, "0-0", true);
+    });
+
+    cancelBtn.addEventListener("click", async () => {
+      if (!activeRunId) return;
+      try {
+        const res = await fetch(`${getApiBase()}/api/v1/runs/${activeRunId}/cancel`, {
+          method: "POST",
+        });
+        const data = await res.json();
+        appendEventLog(null, "http.cancel_requested", data);
+      } catch (err) {
+        appendEventLog(null, "client.error", { message: err.message });
+      }
+    });
+
+    statusBtn.addEventListener("click", async () => {
+      if (!activeRunId) return;
+      try {
+        const res = await fetch(`${getApiBase()}/api/v1/runs/${activeRunId}`);
+        const data = await res.json();
+        fallbackBadge.textContent = `GET /runs -> ${data.status}`;
+        appendEventLog(null, "http.status_fallback", data);
+        if (data.result && !outputText) {
+          outputBox.textContent = data.result;
+        }
+      } catch (err) {
+        appendEventLog(null, "client.error", { message: err.message });
+      }
+    });
+
+    clearLogBtn.addEventListener("click", () => {
+      eventLog.innerHTML = "";
+    });
+
+    updateButtons();
+  </script>
+</body>
+</html>

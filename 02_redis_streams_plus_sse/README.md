@@ -33,11 +33,15 @@ The reference implementation in this directory demonstrates the full pattern—i
 
 ### Code Structure
 
-| File | Responsibility | Key Mechanisms Shown |
-| --- | --- | --- |
-| [`shared.py`](./shared.py) | Shared contract & config | Stream/key naming, `EventType` enum, `Last-Event-ID` validation, Pydantic schemas |
-| [`api.py`](./api.py) | Stateless FastAPI bridge | `XLEN` backpressure, `202 Accepted` enqueueing, `XREAD BLOCK` → SSE streaming, keepalives, cancel & fallback status endpoints |
-| [`worker.py`](./worker.py) | Async AI workflow worker | Consumer group (`XREADGROUP`/`XACK`), `TokenBatcher`, cooperative cancellation, `XAUTOCLAIM` crash recovery & DLQ |
+The directory layout maps directly to the system topology—separating the stateless **API / SSE bridge (`backend/`)**, the **AI workflow worker (`worker/`)**, the standalone **static browser client (`frontend/`)**, and their shared schema contract (`shared.py`):
+
+| File | Component | Responsibility | Key Mechanisms Shown |
+| --- | --- | --- | --- |
+| [`shared.py`](./shared.py) | Shared | Shared contract & config | Stream/key naming, `CORS_ORIGINS`, `EventType` enum, `Last-Event-ID` validation, Pydantic schemas |
+| [`backend/__init__.py`](./backend/__init__.py) | Backend (API) | App factory & lifecycle | FastAPI `app`, Redis `ConnectionPool` `lifespan`, scoped `CORSMiddleware` (allowing `Last-Event-ID`), router registration |
+| [`backend/api.py`](./backend/api.py) | Backend (API) | HTTP / SSE route handlers | `APIRouter`, `XLEN` backpressure, `202 Accepted` enqueueing, `XREAD BLOCK` → SSE streaming, keepalives, cancel & fallback status endpoints |
+| [`worker/main.py`](./worker/main.py) | Worker Pool | Async AI workflow worker | Consumer group (`XREADGROUP`/`XACK`), `TokenBatcher`, cooperative cancellation, `XAUTOCLAIM` crash recovery & DLQ (`python -m worker`) |
+| [`frontend/index.html`](./frontend/index.html) | Frontend (Client) | Standalone static browser UI | Zero-build HTML/JS client: `POST /runs` (202), live step progress & token stream, **Disconnect / Reconnect (`Last-Event-ID`)** demo, cancel & fallback status |
 
 ### Run Locally
 
@@ -48,13 +52,18 @@ Requires **Docker**, **Python 3.12+**, and [`uv`](https://docs.astral.sh/uv/). R
 docker run --rm -p 6379:6379 redis:7-alpine
 
 # Terminal 2: Start the stateless FastAPI bridge
-uv run uvicorn api:app --reload --port 8000
+uv run uvicorn backend:app --reload --port 8000
 
 # Terminal 3: Start an AI worker (launch multiple instances to scale horizontally)
-uv run python worker.py
+uv run python -m worker
+
+# Terminal 4 (Optional): Serve the standalone static frontend on port 3000
+python3 -m http.server 3000 --directory frontend
 ```
 
-### Try the Core Capabilities
+Then open **`http://localhost:3000`** in your browser to test live runs, disconnect/reconnect via `Last-Event-ID`, and cooperative cancellation—or use the `curl` commands below directly against `http://localhost:8000`.
+
+### Try the Core Capabilities (CLI / `curl`)
 
 **1. Start a workflow and stream live events:**
 

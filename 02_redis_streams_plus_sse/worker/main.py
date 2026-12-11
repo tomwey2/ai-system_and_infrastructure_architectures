@@ -1,4 +1,4 @@
-# worker.py
+# worker/main.py
 import asyncio
 import json
 import logging
@@ -6,7 +6,8 @@ import os
 import signal
 import socket
 import time
-from typing import AsyncIterator
+from collections.abc import AsyncIterator
+from typing import cast
 
 from redis.asyncio import Redis
 from redis.exceptions import ResponseError
@@ -19,6 +20,7 @@ from shared import (
     REDIS_URL,
     WORKER_GROUP,
     EventType,
+    StreamReadBatch,
     control_key,
     event_stream_key,
     meta_key,
@@ -205,7 +207,7 @@ async def reclaim_orphaned_jobs(redis: Redis) -> None:
         pending_info = await redis.xpending_range(
             COMMAND_STREAM, WORKER_GROUP, min=entry_id, max=entry_id, count=1
         )
-        delivery_count = pending_info[0]["times_delivered"] if pending_info else 1
+        delivery_count = int(pending_info[0]["times_delivered"]) if pending_info else 1
 
         if delivery_count > MAX_RETRIES:
             run_id = fields.get("run_id", "unknown")
@@ -253,16 +255,17 @@ async def main() -> None:
                 await reclaim_orphaned_jobs(redis)
                 last_reclaim = time.monotonic()
 
-            entries = await redis.xreadgroup(
+            raw_entries = await redis.xreadgroup(
                 groupname=WORKER_GROUP,
                 consumername=CONSUMER_NAME,
                 streams={COMMAND_STREAM: ">"},
                 count=1,
                 block=2000,
             )
-            if not entries:
+            if not raw_entries:
                 continue
 
+            entries = cast(StreamReadBatch, raw_entries)
             _, messages = entries[0]
             for entry_id, fields in messages:
                 await process_entry(redis, entry_id, fields)

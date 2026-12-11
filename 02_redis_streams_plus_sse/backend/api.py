@@ -1,47 +1,33 @@
-# api.py
+# backend/api.py
 import asyncio
 import logging
 import uuid
-from contextlib import asynccontextmanager
-from typing import AsyncIterator
+from collections.abc import AsyncIterator
+from typing import cast
 
-from fastapi import FastAPI, Header, HTTPException, Request, status
+from fastapi import APIRouter, Header, HTTPException, Request, status
 from fastapi.responses import StreamingResponse
-from redis.asyncio import ConnectionPool, Redis
+from redis.asyncio import Redis
 
 from shared import (
     COMMAND_STREAM,
     COMMAND_STREAM_MAXLEN,
     EVENT_STREAM_TTL_SECONDS,
-    REDIS_URL,
     SSE_HEARTBEAT_MS,
     TERMINAL_EVENTS,
     RunCreateRequest,
     RunCreateResponse,
     RunStatusResponse,
+    StreamReadBatch,
     control_key,
     event_stream_key,
     meta_key,
     validate_stream_id,
 )
 
-logging.basicConfig(level=logging.INFO, format="%(asctime)s [API] %(levelname)s %(message)s")
 logger = logging.getLogger(__name__)
 
-
-@asynccontextmanager
-async def lifespan(app: FastAPI):
-    pool = ConnectionPool.from_url(
-        REDIS_URL,
-        decode_responses=True,
-        max_connections=200,  # Size according to max concurrent SSE streams per instance
-    )
-    app.state.redis = Redis(connection_pool=pool)
-    yield
-    await app.state.redis.aclose()
-
-
-app = FastAPI(title="AI Workflow Stateless Bridge", lifespan=lifespan)
+router = APIRouter()
 
 
 def format_sse(event_id: str, event_type: str, data: str) -> str:
@@ -49,7 +35,7 @@ def format_sse(event_id: str, event_type: str, data: str) -> str:
     return f"id: {event_id}\nevent: {event_type}\ndata: {data}\n\n"
 
 
-@app.post(
+@router.post(
     "/api/v1/runs",
     response_model=RunCreateResponse,
     status_code=status.HTTP_202_ACCEPTED,
@@ -89,7 +75,7 @@ async def create_run(payload: RunCreateRequest, request: Request):
     )
 
 
-@app.get("/api/v1/runs/{run_id}", response_model=RunStatusResponse)
+@router.get("/api/v1/runs/{run_id}", response_model=RunStatusResponse)
 async def get_run_status(run_id: str, request: Request):
     """Fallback endpoint to retrieve run state and final result (e.g., after Redis TTL expiry)."""
     redis: Redis = request.app.state.redis
@@ -108,7 +94,7 @@ async def get_run_status(run_id: str, request: Request):
     )
 
 
-@app.post("/api/v1/runs/{run_id}/cancel", status_code=status.HTTP_202_ACCEPTED)
+@router.post("/api/v1/runs/{run_id}/cancel", status_code=status.HTTP_202_ACCEPTED)
 async def cancel_run(run_id: str, request: Request):
     redis: Redis = request.app.state.redis
     if not await redis.exists(meta_key(run_id)):
@@ -118,7 +104,7 @@ async def cancel_run(run_id: str, request: Request):
     return {"run_id": run_id, "cancel_requested": True}
 
 
-@app.get("/api/v1/runs/{run_id}/events")
+@router.get("/api/v1/runs/{run_id}/events")
 async def stream_run_events(
     run_id: str,
     request: Request,
@@ -151,17 +137,18 @@ async def stream_run_events(
 
                 # XREAD strictly returns entries with ID > cursor (exclusive).
                 # Passing '0-0' replays all events emitted since the start of the run.
-                entries = await redis.xread(
+                raw_entries = await redis.xread(
                     streams={stream_key: cursor},
                     count=50,
                     block=SSE_HEARTBEAT_MS,
                 )
 
-                if not entries:
+                if not raw_entries:
                     # Timeout with no new events -> send SSE comment as keepalive
                     yield ": keepalive\n\n"
                     continue
 
+                entries = cast(StreamReadBatch, raw_entries)
                 _, messages = entries[0]
                 for entry_id, fields in messages:
                     cursor = entry_id

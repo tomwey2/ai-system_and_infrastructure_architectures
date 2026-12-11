@@ -7,6 +7,13 @@ from pydantic import BaseModel, Field
 
 REDIS_URL = os.getenv("REDIS_URL", "redis://localhost:6379/0")
 
+# Allowed origins for the standalone static frontend (dev default: local http.server on port 3000)
+CORS_ORIGINS = [
+    origin.strip()
+    for origin in os.getenv("CORS_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000").split(",")
+    if origin.strip()
+]
+
 COMMAND_STREAM = "ai:runs:commands"
 DLQ_STREAM = "ai:runs:dlq"
 WORKER_GROUP = "ai_workers"
@@ -17,6 +24,10 @@ EVENT_STREAM_TTL_SECONDS = 1800  # 30-minute replay window after completion
 SSE_HEARTBEAT_MS = 15_000        # 15-second XREAD block timeout -> SSE keepalive
 
 STREAM_ID_PATTERN = re.compile(r"^\d+-\d+$")
+
+# Narrowed RESP2 + decode_responses=True return shape for Redis XREAD / XREADGROUP
+StreamEntry = tuple[str, dict[str, str]]
+StreamReadBatch = list[tuple[str, list[StreamEntry]]]
 
 
 class EventType(StrEnum):

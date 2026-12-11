@@ -1,0 +1,2 @@
+## Durable-Execution-Architektur (z. B. Temporal, Restate, DBOS, Inngest)
+Statt Queue, Checkpointing, Retries und Reclaim-Logik selbst über Redis und Datenbanken zu bauen, verwaltet eine Durable Execution Engine den gesamten Workflow-Zustand über ein persistentes Event-Log mit deterministischem Replay. Ein Agent kann mitten im Code auf eine menschliche Freigabe (Human-in-the-Loop) warten – auch über Tage –, ohne einen Worker-Prozess oder Speicher zu belegen.

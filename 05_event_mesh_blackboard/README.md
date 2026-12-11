@@ -1,0 +1,2 @@
+## Event-Driven Multi-Agent Mesh / Blackboard-Architektur (z. B. Kafka, NATS JetStream)
+Statt einer zentralen Steuerung publizieren und konsumieren autonome, spezialisierte Agenten Events über gemeinsame Topics oder arbeiten asynchron auf einem geteilten Zustandsspeicher (Blackboard). Hohe Entkopplung für hintergrundbasierte Enterprise-Pipelines (z. B. automatisierte Triage, Recherche, Compliance-Prüfung), allerdings schwerer zu debuggen und zeitlich einzugrenzen.

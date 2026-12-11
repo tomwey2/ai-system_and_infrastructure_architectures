@@ -9,7 +9,7 @@ from fastapi import FastAPI, Header, HTTPException, Request, status
 from fastapi.responses import StreamingResponse
 from redis.asyncio import ConnectionPool, Redis
 
-from shared import (
+from redis_streams_plus_sse.shared import (
     COMMAND_STREAM,
     COMMAND_STREAM_MAXLEN,
     EVENT_STREAM_TTL_SECONDS,

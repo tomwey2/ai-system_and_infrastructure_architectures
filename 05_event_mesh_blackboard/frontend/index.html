@@ -1,0 +1,1005 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>05 · Event Mesh / Blackboard (NATS JetStream + KV) — Minimal Frontend</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #0f172a;
+      --panel: #1e293b;
+      --panel-alt: #162033;
+      --border: #334155;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --accent-hover: #0ea5e9;
+      --danger: #ef4444;
+      --danger-hover: #dc2626;
+      --ok: #22c55e;
+      --ok-hover: #16a34a;
+      --warn: #f59e0b;
+      --warn-hover: #d97706;
+      --purple: #a78bfa;
+    }
+
+    @media (prefers-color-scheme: light) {
+      :root {
+        --bg: #f8fafc;
+        --panel: #ffffff;
+        --panel-alt: #f1f5f9;
+        --border: #cbd5e1;
+        --text: #0f172a;
+        --muted: #475569;
+        --accent: #0284c7;
+        --accent-hover: #0369a1;
+        --purple: #7c3aed;
+      }
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      justify-content: center;
+      padding: 1.5rem 1rem 3rem;
+    }
+
+    .app {
+      width: 100%;
+      max-width: 1140px;
+      display: flex;
+      flex-direction: column;
+      gap: 1rem;
+    }
+
+    .card {
+      padding: 1rem 1.25rem;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+    }
+
+    .card.converged {
+      border-color: var(--ok);
+      box-shadow: 0 0 0 1px rgba(34, 197, 94, 0.25);
+    }
+
+    .card.dlq {
+      border-color: var(--danger);
+      box-shadow: 0 0 0 1px rgba(239, 68, 68, 0.3);
+    }
+
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 0.75rem;
+    }
+
+    header h1 { margin: 0; font-size: 1.15rem; }
+    header p { margin: 0.2rem 0 0; font-size: 0.84rem; color: var(--muted); }
+    h2 { margin: 0 0 0.65rem; font-size: 0.96rem; }
+    h3 { margin: 0 0 0.4rem; font-size: 0.86rem; }
+
+    input[type="url"], input[type="text"], input[type="number"], select, textarea {
+      padding: 0.45rem 0.65rem;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--text);
+      font-family: inherit;
+      font-size: 0.86rem;
+    }
+
+    textarea { width: 100%; resize: vertical; line-height: 1.45; }
+
+    .mono {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 0.78rem;
+    }
+
+    .muted { color: var(--muted); font-size: 0.82rem; }
+
+    .row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.55rem;
+    }
+
+    .row.between { justify-content: space-between; }
+
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+      gap: 1rem;
+    }
+
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 0.25rem;
+      flex: 1 1 180px;
+    }
+
+    .field label {
+      font-size: 0.74rem;
+      color: var(--muted);
+      font-weight: 500;
+    }
+
+    button {
+      padding: 0.46rem 0.82rem;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--text);
+      font: inherit;
+      font-size: 0.83rem;
+      font-weight: 500;
+      cursor: pointer;
+    }
+
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    button:hover:not(:disabled) { border-color: var(--accent); }
+
+    button.primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #ffffff;
+    }
+    button.primary:hover:not(:disabled) { background: var(--accent-hover); }
+
+    button.ok {
+      background: var(--ok);
+      border-color: var(--ok);
+      color: #ffffff;
+    }
+    button.ok:hover:not(:disabled) { background: var(--ok-hover); }
+
+    button.warn {
+      background: var(--warn);
+      border-color: var(--warn);
+      color: #0f172a;
+    }
+    button.warn:hover:not(:disabled) { background: var(--warn-hover); }
+
+    button.danger {
+      background: var(--danger);
+      border-color: var(--danger);
+      color: #ffffff;
+    }
+    button.danger:hover:not(:disabled) { background: var(--danger-hover); }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+      padding: 0.2rem 0.58rem;
+      border-radius: 999px;
+      font-size: 0.75rem;
+      font-weight: 600;
+      border: 1px solid var(--border);
+      background: var(--bg);
+    }
+
+    .pill.ok { border-color: var(--ok); color: var(--ok); }
+    .pill.warn { border-color: var(--warn); color: var(--warn); }
+    .pill.danger { border-color: var(--danger); color: var(--danger); }
+    .pill.accent { border-color: var(--accent); color: var(--accent); }
+    .pill.purple { border-color: var(--purple); color: var(--purple); }
+
+    .mesh-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(185px, 1fr));
+      gap: 0.65rem;
+      margin: 0.75rem 0;
+    }
+
+    .agent-node {
+      padding: 0.7rem 0.8rem;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      display: flex;
+      flex-direction: column;
+      gap: 0.3rem;
+    }
+
+    .agent-node.done { border-color: var(--ok); }
+    .agent-node.waiting { border-color: var(--warn); }
+    .agent-node.failed { border-color: var(--danger); }
+
+    .agent-title {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-weight: 600;
+      font-size: 0.84rem;
+    }
+
+    .slot-box {
+      padding: 0.75rem 0.9rem;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+    }
+
+    .slot-box.highlight-ok {
+      border-color: var(--ok);
+      background: rgba(34, 197, 94, 0.06);
+    }
+
+    .slot-box.highlight-danger {
+      border-color: var(--danger);
+      background: rgba(239, 68, 68, 0.08);
+    }
+
+    ul.compact {
+      margin: 0.35rem 0 0;
+      padding-left: 1.15rem;
+      font-size: 0.82rem;
+      line-height: 1.45;
+    }
+
+    .event-list, .case-list, .webhook-list {
+      display: flex;
+      flex-direction: column;
+      gap: 0.45rem;
+      max-height: 360px;
+      overflow-y: auto;
+    }
+
+    .event-item, .webhook-item, .case-item {
+      padding: 0.55rem 0.7rem;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      font-size: 0.8rem;
+    }
+
+    .case-item {
+      cursor: pointer;
+      transition: border-color 0.15s ease;
+    }
+    .case-item:hover, .case-item.selected {
+      border-color: var(--accent);
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.78rem;
+    }
+
+    th, td {
+      text-align: left;
+      padding: 0.42rem 0.5rem;
+      border-bottom: 1px solid var(--border);
+    }
+
+    th { color: var(--muted); font-weight: 600; }
+
+    .toast {
+      padding: 0.55rem 0.8rem;
+      border-radius: 8px;
+      font-size: 0.82rem;
+      border: 1px solid var(--accent);
+      background: rgba(56, 189, 248, 0.1);
+      display: none;
+    }
+    .toast.show { display: block; }
+    .toast.error {
+      border-color: var(--danger);
+      background: rgba(239, 68, 68, 0.12);
+    }
+
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <!-- Header -->
+    <div class="card">
+      <header>
+        <div>
+          <h1>05 · Event Mesh / Blackboard</h1>
+          <p>Decentralized Multi-Agent Choreography over <strong>NATS JetStream</strong> (Event Mesh) + <strong>JetStream KV</strong> (CAS Shared Blackboard)</p>
+        </div>
+        <div class="row">
+          <input id="apiBase" type="url" value="http://localhost:8000" style="width: 205px;" aria-label="API URL" />
+          <a id="natsMonitorLink" href="http://localhost:8222/jsz" target="_blank" rel="noopener" class="pill accent">NATS Monitor :8222 ↗</a>
+          <span id="healthPill" class="pill">Checking mesh…</span>
+        </div>
+      </header>
+    </div>
+
+    <div id="toast" class="toast"></div>
+
+    <!-- Submit Case Panel -->
+    <div class="card">
+      <div class="row between" style="margin-bottom: 0.65rem;">
+        <h2 style="margin: 0;">1. Submit Case to Event Mesh (202 Accepted · Fire &amp; Decouple)</h2>
+        <div class="row">
+          <button type="button" onclick="applyPreset('standard')">Preset: EU PII Leak (Parallel CAS)</button>
+          <button type="button" onclick="applyPreset('transient')">Preset: Transient 429 Retry</button>
+          <button type="button" onclick="applyPreset('dlq')">Preset: Poison Pill → DLQ</button>
+          <button type="button" onclick="applyPreset('loop')">Preset: Loop Guard (max_hops)</button>
+        </div>
+      </div>
+
+      <div class="row" style="margin-bottom: 0.6rem;">
+        <div class="field" style="flex: 2 1 280px;">
+          <label for="caseTitle">Case Title</label>
+          <input id="caseTitle" type="text" value="Potential EU PII leak in async export webhook + SLA credit request" />
+        </div>
+        <div class="field" style="flex: 1 1 140px;">
+          <label for="caseCustomer">Customer</label>
+          <input id="caseCustomer" type="text" value="ACME Europe GmbH" />
+        </div>
+        <div class="field" style="flex: 1 1 150px;">
+          <label for="customCaseId">Optional Case ID (Idempotent)</label>
+          <input id="customCaseId" type="text" placeholder="auto-generated" />
+        </div>
+      </div>
+
+      <div class="field" style="margin-bottom: 0.6rem;">
+        <label for="caseDesc">Case Description</label>
+        <textarea id="caseDesc" rows="2">Customer reports unredacted email fields in EU export webhook payloads over the last 4 hours. Requests GDPR Article 33 assessment, root-cause findings, and a $2,500 SLA credit.</textarea>
+      </div>
+
+      <div class="row between">
+        <div class="row">
+          <div class="field" style="flex: 0 1 180px;">
+            <label for="failMode">Compliance Agent Failure Mode</label>
+            <select id="failMode">
+              <option value="none">None (Normal Parallel Fan-Out)</option>
+              <option value="transient">Transient (Fail #1 → NAK → Succeed #2)</option>
+              <option value="permanent">Permanent Poison Pill (3 fails → DLQ)</option>
+            </select>
+          </div>
+          <div class="field" style="flex: 0 1 95px;">
+            <label for="maxHops">Max Hops</label>
+            <input id="maxHops" type="number" min="1" max="20" value="8" />
+          </div>
+          <div class="field" style="flex: 0 1 110px;">
+            <label for="initialHops">Initial Hop</label>
+            <input id="initialHops" type="number" min="0" max="20" value="0" />
+          </div>
+          <div class="field" style="flex: 1 1 240px;">
+            <label for="webhookUrl">Outbound Webhook URL (HMAC-SHA256)</label>
+            <input id="webhookUrl" type="url" value="http://127.0.0.1:8000/api/v1/webhooks/sink" />
+          </div>
+        </div>
+
+        <div class="row">
+          <label class="row muted" style="font-size: 0.8rem; cursor: pointer;">
+            <input id="casRace" type="checkbox" checked />
+            Simulate Parallel CAS Race
+          </label>
+          <button class="primary" type="button" onclick="submitCase()">Publish intake.submitted</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Active Case: Blackboard & Agent Mesh View -->
+    <div id="blackboardCard" class="card">
+      <div class="row between" style="margin-bottom: 0.45rem;">
+        <div class="row">
+          <h2 style="margin: 0;">2. Shared Blackboard &amp; Choreographed Agents</h2>
+          <span id="activeCaseIdPill" class="pill mono">No case selected</span>
+          <span id="caseStatusPill" class="pill">IDLE</span>
+        </div>
+        <div class="row">
+          <span id="kvRevPill" class="pill accent mono">KV rev #0</span>
+          <span id="casPill" class="pill purple mono">CAS retries: 0</span>
+          <span id="hopPill" class="pill mono">Hops: 0/8</span>
+          <button type="button" onclick="pollActiveCase()">Poll GET /cases/{id}</button>
+        </div>
+      </div>
+
+      <p class="muted" style="margin: 0 0 0.4rem;">
+        No central orchestrator: each agent subscribes independently to a JetStream wildcard subject, merges its knowledge onto the shared KV Blackboard using Optimistic Concurrency Control (CAS), and emits its own domain event.
+      </p>
+
+      <!-- 5 Autonomous Agent Nodes -->
+      <div class="mesh-grid" id="agentGrid"></div>
+
+      <!-- DLQ Banner (only shown when ESCALATED_DLQ) -->
+      <div id="dlqPanel" class="slot-box highlight-danger" style="display: none; margin-bottom: 0.75rem;">
+        <div class="row between">
+          <div>
+            <h3 style="color: var(--danger);">Dead-Letter Queue Escalation</h3>
+            <div id="dlqText" class="muted"></div>
+          </div>
+          <button class="warn" type="button" onclick="replayDlq()">Replay from DLQ (Clear Failure &amp; Resume)</button>
+        </div>
+      </div>
+
+      <!-- Blackboard Knowledge Slots -->
+      <div class="grid-2" style="margin-top: 0.5rem;">
+        <div class="slot-box">
+          <h3>Triage Assessment</h3>
+          <div id="triageSlot" class="muted">Waiting for <code>triage</code> agent…</div>
+        </div>
+        <div class="slot-box" id="synthesisBox">
+          <h3>Converged Synthesis (Blackboard Join)</h3>
+          <div id="synthesisSlot" class="muted">Activates automatically when all required specialists populate the Blackboard.</div>
+        </div>
+        <div class="slot-box">
+          <h3>Specialist Finding · Research</h3>
+          <div id="researchSlot" class="muted">Waiting for <code>research</code> agent (parallel fan-out)…</div>
+        </div>
+        <div class="slot-box">
+          <h3>Specialist Finding · Compliance</h3>
+          <div id="complianceSlot" class="muted">Waiting for <code>compliance</code> agent (parallel fan-out)…</div>
+        </div>
+      </div>
+
+      <!-- Operator Addendum (Dynamic Blackboard CAS Write) -->
+      <div class="row" style="margin-top: 0.85rem; padding-top: 0.75rem; border-top: 1px solid var(--border);">
+        <input id="addendumNote" type="text" placeholder="Inject human/external addendum onto Blackboard via CAS…" style="flex: 1 1 300px;" />
+        <label class="row muted" style="font-size: 0.8rem; cursor: pointer;">
+          <input id="reopenSynth" type="checkbox" checked />
+          Re-open Synthesis (emit <code>finding.addendum</code>)
+        </label>
+        <button type="button" onclick="sendAddendum()" id="addendumBtn" disabled>Write Addendum (CAS)</button>
+      </div>
+      <div id="notesList" class="muted" style="margin-top: 0.45rem;"></div>
+    </div>
+
+    <!-- Lower Grid: Event Trail + Webhooks & Topology -->
+    <div class="grid-2">
+      <div class="card">
+        <div class="row between" style="margin-bottom: 0.5rem;">
+          <h2 style="margin: 0;">3. JetStream Event Mesh Log (Causal Trail)</h2>
+          <span id="eventCountPill" class="pill mono">0 events</span>
+        </div>
+        <div id="eventList" class="event-list">
+          <div class="muted">Submit or select a case to inspect its causal event chain (<code>causation_id</code>, <code>hop_count</code>, <code>stream_seq</code>).</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="row between" style="margin-bottom: 0.5rem;">
+          <h2 style="margin: 0;">4. Outbound Webhook Sink (HMAC-SHA256 Verified)</h2>
+          <button type="button" onclick="refreshWebhooks()">Refresh</button>
+        </div>
+        <div id="webhookList" class="webhook-list">
+          <div class="muted">No webhooks received yet. When a case converges or hits DLQ, <code>NotifierAgent</code> posts a signed callback to <code>/api/v1/webhooks/sink</code>.</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Topology + Case Directory -->
+    <div class="grid-2">
+      <div class="card">
+        <div class="row between" style="margin-bottom: 0.5rem;">
+          <h2 style="margin: 0;">5. Live JetStream Topology (Durable Consumers)</h2>
+          <button type="button" onclick="refreshTopology()">Refresh</button>
+        </div>
+        <div id="topologyContainer" class="muted">Loading topology…</div>
+      </div>
+
+      <div class="card">
+        <div class="row between" style="margin-bottom: 0.5rem;">
+          <h2 style="margin: 0;">6. Blackboard Case Directory (NATS KV)</h2>
+          <button type="button" onclick="refreshCases()">Refresh</button>
+        </div>
+        <div id="caseList" class="case-list">
+          <div class="muted">No cases in Blackboard KV yet.</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    let activeCaseId = null;
+    let activeState = null;
+    let activeEvents = new Map();
+    let eventSource = null;
+
+    const AGENT_SPECS = [
+      { role: "triage", label: "Triage Agent", durable: "agent-triage", sub: "mesh.cases.*.intake.submitted" },
+      { role: "research", label: "Research Agent", durable: "agent-research", sub: "mesh.cases.*.triage.completed" },
+      { role: "compliance", label: "Compliance Agent", durable: "agent-compliance", sub: "mesh.cases.*.triage.completed" },
+      { role: "synthesizer", label: "Synthesizer Agent", durable: "agent-synthesizer", sub: "mesh.cases.*.finding.*" },
+      { role: "notifier", label: "Notifier / Webhook", durable: "agent-notifier", sub: "mesh.cases.*.terminal.*" },
+    ];
+
+    function apiBase() {
+      return document.getElementById("apiBase").value.replace(/\/+$/, "");
+    }
+
+    function showToast(msg, isError = false) {
+      const el = document.getElementById("toast");
+      el.textContent = msg;
+      el.className = "toast show" + (isError ? " error" : "");
+      clearTimeout(el._timer);
+      el._timer = setTimeout(() => { el.className = "toast"; }, 5000);
+    }
+
+    function escapeHtml(str) {
+      return String(str ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function applyPreset(name) {
+      document.getElementById("customCaseId").value = "";
+      if (name === "standard") {
+        document.getElementById("caseTitle").value = "Potential EU PII leak in async export webhook + SLA credit request";
+        document.getElementById("caseCustomer").value = "ACME Europe GmbH";
+        document.getElementById("caseDesc").value = "Customer reports unredacted email fields in EU export webhook payloads over the last 4 hours. Requests GDPR Article 33 assessment, root-cause findings, and a $2,500 SLA credit.";
+        document.getElementById("failMode").value = "none";
+        document.getElementById("maxHops").value = "8";
+        document.getElementById("initialHops").value = "0";
+        document.getElementById("casRace").checked = true;
+      } else if (name === "transient") {
+        document.getElementById("caseTitle").value = "Enterprise SLA latency breach during nightly batch export";
+        document.getElementById("caseCustomer").value = "Globex Financial";
+        document.getElementById("caseDesc").value = "Nightly batch sync exceeded 45-minute SLA window. Trigger transient Compliance 429 on attempt #1 to watch JetStream NAK backoff auto-recovery.";
+        document.getElementById("failMode").value = "transient";
+        document.getElementById("maxHops").value = "8";
+        document.getElementById("initialHops").value = "0";
+        document.getElementById("casRace").checked = false;
+      } else if (name === "dlq") {
+        document.getElementById("caseTitle").value = "Malformed legacy GDPR audit bundle (poison-pill DLQ test)";
+        document.getElementById("caseCustomer").value = "Initech EU";
+        document.getElementById("caseDesc").value = "Simulates a permanent compliance schema failure exhausting max_deliver=3, escalating to terminal.dlq, and unlocking operator DLQ replay.";
+        document.getElementById("failMode").value = "permanent";
+        document.getElementById("maxHops").value = "8";
+        document.getElementById("initialHops").value = "0";
+        document.getElementById("casRace").checked = false;
+      } else if (name === "loop") {
+        document.getElementById("caseTitle").value = "Runaway hop-count loop guard verification";
+        document.getElementById("caseCustomer").value = "Umbrella Labs";
+        document.getElementById("caseDesc").value = "Starts with initial_hop_count=1 and max_hops=2 so downstream agents hit the hop limit and trip the decentralized loop guard cleanly.";
+        document.getElementById("failMode").value = "none";
+        document.getElementById("maxHops").value = "2";
+        document.getElementById("initialHops").value = "1";
+        document.getElementById("casRace").checked = false;
+      }
+      showToast(`Loaded preset: ${name}`);
+    }
+
+    async function submitCase() {
+      const payload = {
+        case_id: document.getElementById("customCaseId").value.trim() || null,
+        title: document.getElementById("caseTitle").value.trim(),
+        customer: document.getElementById("caseCustomer").value.trim(),
+        description: document.getElementById("caseDesc").value.trim(),
+        webhook_url: document.getElementById("webhookUrl").value.trim() || null,
+        compliance_fail_mode: document.getElementById("failMode").value,
+        simulate_cas_race: document.getElementById("casRace").checked,
+        max_hops: Number(document.getElementById("maxHops").value || 8),
+        initial_hop_count: Number(document.getElementById("initialHops").value || 0),
+      };
+
+      try {
+        const res = await fetch(`${apiBase()}/api/v1/cases`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+
+        showToast(
+          data.already_existed
+            ? `Idempotent hit: attached to existing case ${data.case_id} (rev #${data.blackboard_revision})`
+            : `202 Accepted: published intake.submitted for ${data.case_id}`
+        );
+        await selectCase(data.case_id);
+        refreshCases();
+        refreshTopology();
+      } catch (err) {
+        showToast(`Submit failed: ${err.message}`, true);
+      }
+    }
+
+    async function selectCase(caseId) {
+      activeCaseId = caseId;
+      activeEvents = new Map();
+      document.getElementById("addendumBtn").disabled = false;
+
+      if (eventSource) {
+        eventSource.close();
+        eventSource = null;
+      }
+
+      await pollActiveCase();
+
+      // Attach live SSE observer for instant UI updates
+      eventSource = new EventSource(`${apiBase()}/api/v1/cases/${encodeURIComponent(caseId)}/stream`);
+      eventSource.addEventListener("blackboard.updated", (e) => {
+        activeState = JSON.parse(e.data);
+        renderBlackboard();
+        refreshCases();
+        refreshWebhooks();
+        refreshTopology();
+      });
+      eventSource.addEventListener("mesh.event", (e) => {
+        const ev = JSON.parse(e.data);
+        activeEvents.set(ev.stream_seq, ev);
+        renderEvents();
+      });
+    }
+
+    async function pollActiveCase() {
+      if (!activeCaseId) return;
+      try {
+        const [caseRes, evRes] = await Promise.all([
+          fetch(`${apiBase()}/api/v1/cases/${encodeURIComponent(activeCaseId)}`),
+          fetch(`${apiBase()}/api/v1/cases/${encodeURIComponent(activeCaseId)}/events`),
+        ]);
+        if (caseRes.ok) {
+          activeState = await caseRes.json();
+          renderBlackboard();
+        }
+        if (evRes.ok) {
+          const list = await evRes.json();
+          activeEvents = new Map(list.map((ev) => [ev.stream_seq, ev]));
+          renderEvents();
+        }
+        refreshWebhooks();
+        refreshTopology();
+      } catch (err) {
+        showToast(`Poll error: ${err.message}`, true);
+      }
+    }
+
+    async function replayDlq() {
+      if (!activeCaseId) return;
+      try {
+        const res = await fetch(`${apiBase()}/api/v1/cases/${encodeURIComponent(activeCaseId)}/replay`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            clear_failure_simulation: true,
+            note: "Operator cleared failure mode & replayed from UI",
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+        showToast(data.message);
+      } catch (err) {
+        showToast(`Replay failed: ${err.message}`, true);
+      }
+    }
+
+    async function sendAddendum() {
+      if (!activeCaseId) return;
+      const note = document.getElementById("addendumNote").value.trim();
+      if (!note) return;
+      try {
+        const res = await fetch(`${apiBase()}/api/v1/cases/${encodeURIComponent(activeCaseId)}/addendum`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            author: "operator@company.com",
+            note,
+            reopen_synthesis: document.getElementById("reopenSynth").checked,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+        document.getElementById("addendumNote").value = "";
+        showToast(
+          data.reopened_synthesis
+            ? `Addendum written (rev #${data.revision}); emitted finding.addendum for dynamic re-synthesis`
+            : `Addendum written to Blackboard (rev #${data.revision})`
+        );
+      } catch (err) {
+        showToast(`Addendum failed: ${err.message}`, true);
+      }
+    }
+
+    function statusClass(st) {
+      if (st === "CONVERGED") return "ok";
+      if (st === "ESCALATED_DLQ") return "danger";
+      if (st === "IN_PROGRESS" || st === "TRIAGED") return "warn";
+      return "accent";
+    }
+
+    function renderBlackboard() {
+      const s = activeState;
+      const card = document.getElementById("blackboardCard");
+      if (!s) return;
+
+      card.className = "card" + (s.status === "CONVERGED" ? " converged" : s.status === "ESCALATED_DLQ" ? " dlq" : "");
+      document.getElementById("activeCaseIdPill").textContent = s.case_id;
+      const stPill = document.getElementById("caseStatusPill");
+      stPill.textContent = s.status;
+      stPill.className = "pill " + statusClass(s.status);
+      document.getElementById("kvRevPill").textContent = `KV rev #${s.revision}`;
+      document.getElementById("casPill").textContent = `CAS retries: ${s.cas_conflicts}`;
+      document.getElementById("hopPill").textContent = `Hops: ${s.last_hop_count}/${s.max_hops}`;
+
+      // Render 5 Agent Nodes
+      const grid = document.getElementById("agentGrid");
+      grid.innerHTML = AGENT_SPECS.map((spec) => {
+        let stateLabel = "Idle";
+        let cls = "";
+        let pillCls = "";
+        if (spec.role === "triage") {
+          if (s.triage) { stateLabel = "Posted"; cls = "done"; pillCls = "ok"; }
+          else if (s.dlq && s.dlq.failed_agent.startsWith("triage")) { stateLabel = "DLQ"; cls = "failed"; pillCls = "danger"; }
+          else { stateLabel = "Listening"; cls = "waiting"; pillCls = "warn"; }
+        } else if (spec.role === "research") {
+          if (s.findings.research) { stateLabel = `Posted (r=${s.findings.research.risk_score})`; cls = "done"; pillCls = "ok"; }
+          else if (s.triage) { stateLabel = "Working…"; cls = "waiting"; pillCls = "warn"; }
+        } else if (spec.role === "compliance") {
+          if (s.findings.compliance) {
+            const att = s.findings.compliance.delivery_attempt;
+            stateLabel = att > 1 ? `Recovered (#${att})` : `Posted (r=${s.findings.compliance.risk_score})`;
+            cls = "done"; pillCls = "ok";
+          } else if (s.dlq && s.dlq.failed_agent.startsWith("compliance")) {
+            stateLabel = `DLQ (${s.dlq.delivery_attempts}x)`; cls = "failed"; pillCls = "danger";
+          } else if (s.triage) {
+            stateLabel = "Working…"; cls = "waiting"; pillCls = "warn";
+          }
+        } else if (spec.role === "synthesizer") {
+          if (s.synthesis) { stateLabel = "Converged"; cls = "done"; pillCls = "ok"; }
+          else if (Object.keys(s.findings).length > 0) {
+            const reqCount = s.triage ? s.triage.required_specialists.length : 2;
+            stateLabel = `Join ${Object.keys(s.findings).length}/${reqCount}`;
+            cls = "waiting"; pillCls = "warn";
+          }
+        } else if (spec.role === "notifier") {
+          if (s.webhook_receipts.length > 0) {
+            const last = s.webhook_receipts[s.webhook_receipts.length - 1];
+            stateLabel = last.delivered ? `Sent (${s.webhook_receipts.length})` : "Failed";
+            cls = last.delivered ? "done" : "failed";
+            pillCls = last.delivered ? "ok" : "danger";
+          }
+        }
+        return `
+          <div class="agent-node ${cls}">
+            <div class="agent-title">
+              <span>${spec.label}</span>
+              <span class="pill ${pillCls}">${escapeHtml(stateLabel)}</span>
+            </div>
+            <div class="mono muted">${escapeHtml(spec.sub)}</div>
+            <div class="mono muted">durable: ${escapeHtml(spec.durable)}</div>
+          </div>
+        `;
+      }).join("");
+
+      // DLQ Panel
+      const dlqPanel = document.getElementById("dlqPanel");
+      if (s.dlq) {
+        dlqPanel.style.display = "block";
+        document.getElementById("dlqText").innerHTML =
+          `<strong>${escapeHtml(s.dlq.failed_agent)}</strong> failed on <code>${escapeHtml(s.dlq.failed_subject)}</code> ` +
+          `after <strong>${s.dlq.delivery_attempts}</strong> attempt(s): ${escapeHtml(s.dlq.reason)}`;
+      } else {
+        dlqPanel.style.display = "none";
+      }
+
+      // Triage Slot
+      const triageSlot = document.getElementById("triageSlot");
+      if (s.triage) {
+        triageSlot.className = "";
+        triageSlot.innerHTML = `
+          <div class="row" style="margin-bottom: 0.35rem;">
+            <span class="pill danger">${escapeHtml(s.triage.severity)}</span>
+            <span class="pill accent">${escapeHtml(s.triage.category)}</span>
+          </div>
+          <div style="font-size: 0.83rem;">${escapeHtml(s.triage.routing_rationale)}</div>
+          <div class="mono muted" style="margin-top: 0.35rem;">
+            required_specialists: [${s.triage.required_specialists.map(escapeHtml).join(", ")}] · by ${escapeHtml(s.triage.producer)}
+          </div>
+        `;
+      } else {
+        triageSlot.className = "muted";
+        triageSlot.innerHTML = "Waiting for <code>triage</code> agent…";
+      }
+
+      // Research & Compliance Slots
+      renderFindingSlot("researchSlot", s.findings.research, "research");
+      renderFindingSlot("complianceSlot", s.findings.compliance, "compliance");
+
+      // Synthesis Slot
+      const synthBox = document.getElementById("synthesisBox");
+      const synthSlot = document.getElementById("synthesisSlot");
+      if (s.synthesis) {
+        synthBox.className = "slot-box highlight-ok";
+        synthSlot.className = "";
+        synthSlot.innerHTML = `
+          <div style="font-weight: 600; font-size: 0.85rem; margin-bottom: 0.3rem;">${escapeHtml(s.synthesis.headline)}</div>
+          <div style="font-size: 0.83rem;">${escapeHtml(s.synthesis.recommendation)}</div>
+          <div class="row" style="margin-top: 0.4rem;">
+            <span class="pill ok">Confidence: ${Math.round(s.synthesis.confidence * 100)}%</span>
+            <span class="pill warn">Combined Risk: ${s.synthesis.combined_risk_score}/100</span>
+          </div>
+          <ul class="compact">${s.synthesis.action_plan.map((a) => `<li>${escapeHtml(a)}</li>`).join("")}</ul>
+        `;
+      } else {
+        synthBox.className = "slot-box";
+        synthSlot.className = "muted";
+        synthSlot.textContent = "Waiting for all required specialist findings to converge on the Blackboard…";
+      }
+
+      // Notes
+      const notesEl = document.getElementById("notesList");
+      if (s.notes && s.notes.length > 0) {
+        notesEl.innerHTML = `<strong>Blackboard Notes:</strong> ` + s.notes.map((n) => `<code>${escapeHtml(n)}</code>`).join(" · ");
+      } else {
+        notesEl.textContent = "";
+      }
+    }
+
+    function renderFindingSlot(elId, finding, roleName) {
+      const el = document.getElementById(elId);
+      if (!finding) {
+        el.className = "muted";
+        el.innerHTML = `Waiting for <code>${roleName}</code> agent (parallel fan-out)…`;
+        return;
+      }
+      el.className = "";
+      el.innerHTML = `
+        <div class="row" style="margin-bottom: 0.35rem;">
+          <span class="pill warn">Risk ${finding.risk_score}/100</span>
+          <span class="pill mono">Attempt #${finding.delivery_attempt}</span>
+          <span class="mono muted">by ${escapeHtml(finding.producer)}</span>
+        </div>
+        <div style="font-size: 0.83rem;">${escapeHtml(finding.summary)}</div>
+        <ul class="compact">${finding.highlights.map((h) => `<li>${escapeHtml(h)}</li>`).join("")}</ul>
+      `;
+    }
+
+    function renderEvents() {
+      const sorted = Array.from(activeEvents.values()).sort((a, b) => a.stream_seq - b.stream_seq);
+      document.getElementById("eventCountPill").textContent = `${sorted.length} events`;
+      const container = document.getElementById("eventList");
+      if (sorted.length === 0) {
+        container.innerHTML = `<div class="muted">No events recorded yet for this case.</div>`;
+        return;
+      }
+      container.innerHTML = sorted.map((ev) => {
+        const typeCls = ev.event_type.includes("dlq") ? "danger" : ev.event_type.includes("converged") ? "ok" : "accent";
+        return `
+          <div class="event-item">
+            <div class="row between">
+              <span class="mono"><strong>#${ev.stream_seq}</strong> · <span class="pill ${typeCls}">${escapeHtml(ev.event_type)}</span></span>
+              <span class="mono muted">hop ${ev.hop_count}/${ev.max_hops} · ${escapeHtml(ev.producer)}</span>
+            </div>
+            <div class="mono muted" style="margin-top: 0.25rem;">
+              subject: ${escapeHtml(ev.subject)} · id: ${escapeHtml(ev.event_id)}${ev.causation_id ? ` ← caused_by: ${escapeHtml(ev.causation_id)}` : ""}
+            </div>
+            <div class="mono" style="margin-top: 0.25rem; opacity: 0.9; word-break: break-word;">
+              ${escapeHtml(JSON.stringify(ev.payload))}
+            </div>
+          </div>
+        `;
+      }).join("");
+    }
+
+    async function refreshWebhooks() {
+      try {
+        const res = await fetch(`${apiBase()}/api/v1/webhooks/deliveries`);
+        if (!res.ok) return;
+        const list = await res.json();
+        const el = document.getElementById("webhookList");
+        if (list.length === 0) {
+          el.innerHTML = `<div class="muted">No webhooks received yet.</div>`;
+          return;
+        }
+        el.innerHTML = list.map((w) => `
+          <div class="webhook-item">
+            <div class="row between">
+              <span class="mono"><strong>${escapeHtml(w.case_id)}</strong> · ${escapeHtml(w.event_type)}</span>
+              <span class="pill ${w.signature_valid ? "ok" : "danger"}">
+                ${w.signature_valid ? "HMAC Valid ✓" : "HMAC Invalid ✗"}
+              </span>
+            </div>
+            <div class="mono muted" style="margin-top: 0.2rem;">
+              delivery_id: ${escapeHtml(w.delivery_id)} · status: ${escapeHtml(w.payload.status)} · rev #${escapeHtml(w.payload.blackboard_revision)}
+            </div>
+          </div>
+        `).join("");
+      } catch (_) {}
+    }
+
+    async function refreshTopology() {
+      try {
+        const [topoRes, healthRes] = await Promise.all([
+          fetch(`${apiBase()}/api/v1/mesh/topology`),
+          fetch(`${apiBase()}/health`),
+        ]);
+        if (healthRes.ok) {
+          const h = await healthRes.json();
+          const pill = document.getElementById("healthPill");
+          pill.className = "pill ok";
+          pill.textContent = `NATS OK · ${h.stream_messages} msgs · ${h.active_consumers} consumers`;
+          document.getElementById("natsMonitorLink").href = `${h.nats_monitor_url}/jsz`;
+        }
+        if (topoRes.ok) {
+          const t = await topoRes.json();
+          const el = document.getElementById("topologyContainer");
+          if (t.consumers.length === 0) {
+            el.innerHTML = `<div class="muted">Stream <code>${escapeHtml(t.stream_name)}</code> (${t.stream_messages} msgs) · KV <code>${escapeHtml(t.blackboard_bucket)}</code> (${t.blackboard_keys} keys). Start agents with <code>uv run python -m agents</code> to register durable consumers.</div>`;
+            return;
+          }
+          el.innerHTML = `
+            <div class="muted" style="margin-bottom: 0.45rem;">
+              Stream <code>${escapeHtml(t.stream_name)}</code> (${t.stream_messages} msgs) · Blackboard KV <code>${escapeHtml(t.blackboard_bucket)}</code> (${t.blackboard_keys} keys)
+            </div>
+            <table>
+              <thead>
+                <tr><th>Durable Consumer</th><th>Filter Subject</th><th>Pending</th><th>AckPending</th><th>Ack Floor</th></tr>
+              </thead>
+              <tbody>
+                ${t.consumers.map((c) => `
+                  <tr>
+                    <td class="mono">${escapeHtml(c.name)}</td>
+                    <td class="mono">${escapeHtml(c.filter_subject)}</td>
+                    <td class="mono">${c.num_pending}</td>
+                    <td class="mono">${c.num_ack_pending}</td>
+                    <td class="mono">#${c.ack_floor_stream_seq}</td>
+                  </tr>
+                `).join("")}
+              </tbody>
+            </table>
+          `;
+        }
+      } catch (err) {
+        const pill = document.getElementById("healthPill");
+        pill.className = "pill danger";
+        pill.textContent = "Gateway unreachable";
+      }
+    }
+
+    async function refreshCases() {
+      try {
+        const res = await fetch(`${apiBase()}/api/v1/cases`);
+        if (!res.ok) return;
+        const list = await res.json();
+        const el = document.getElementById("caseList");
+        if (list.length === 0) {
+          el.innerHTML = `<div class="muted">No cases in Blackboard KV yet.</div>`;
+          return;
+        }
+        el.innerHTML = list.map((c) => `
+          <div class="case-item ${c.case_id === activeCaseId ? "selected" : ""}" onclick="selectCase('${escapeHtml(c.case_id)}')">
+            <div class="row between">
+              <span class="mono"><strong>${escapeHtml(c.case_id)}</strong></span>
+              <span class="pill ${statusClass(c.status)}">${escapeHtml(c.status)}</span>
+            </div>
+            <div style="margin-top: 0.2rem;">${escapeHtml(c.title)}</div>
+            <div class="mono muted" style="margin-top: 0.2rem;">
+              rev #${c.revision} · CAS retries: ${c.cas_conflicts} · findings ${c.findings_count}/${c.required_specialists || "?"} · webhooks: ${c.webhook_count}
+            </div>
+          </div>
+        `).join("");
+      } catch (_) {}
+    }
+
+    // Initial render
+    document.getElementById("agentGrid").innerHTML = AGENT_SPECS.map((spec) => `
+      <div class="agent-node">
+        <div class="agent-title"><span>${spec.label}</span><span class="pill">Idle</span></div>
+        <div class="mono muted">${spec.sub}</div>
+        <div class="mono muted">durable: ${spec.durable}</div>
+      </div>
+    `).join("");
+
+    refreshTopology();
+    refreshCases();
+    refreshWebhooks();
+    setInterval(refreshTopology, 6000);
+  </script>
+</body>
+</html>

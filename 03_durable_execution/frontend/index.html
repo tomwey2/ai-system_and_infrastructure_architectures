@@ -1,0 +1,792 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>03 · Durable Execution (Temporal) — Minimal Frontend</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #0f172a;
+      --panel: #1e293b;
+      --border: #334155;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --accent-hover: #0ea5e9;
+      --danger: #ef4444;
+      --danger-hover: #dc2626;
+      --ok: #22c55e;
+      --ok-hover: #16a34a;
+      --warn: #f59e0b;
+      --warn-hover: #d97706;
+    }
+
+    @media (prefers-color-scheme: light) {
+      :root {
+        --bg: #f8fafc;
+        --panel: #ffffff;
+        --border: #cbd5e1;
+        --text: #0f172a;
+        --muted: #475569;
+        --accent: #0284c7;
+        --accent-hover: #0369a1;
+      }
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      justify-content: center;
+      padding: 1.5rem 1rem;
+    }
+
+    .app {
+      width: 100%;
+      max-width: 940px;
+      display: flex;
+      flex-direction: column;
+      gap: 1rem;
+    }
+
+    .card {
+      padding: 1rem 1.25rem;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+    }
+
+    .card.highlight {
+      border-color: var(--warn);
+      box-shadow: 0 0 0 1px rgba(245, 158, 11, 0.35);
+    }
+
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 0.75rem;
+    }
+
+    header h1 {
+      margin: 0;
+      font-size: 1.15rem;
+    }
+
+    header p {
+      margin: 0.2rem 0 0;
+      font-size: 0.85rem;
+      color: var(--muted);
+    }
+
+    h2 {
+      margin: 0 0 0.65rem;
+      font-size: 0.96rem;
+    }
+
+    input[type="url"], input[type="text"], input[type="number"], textarea {
+      padding: 0.45rem 0.65rem;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--text);
+      font-family: inherit;
+      font-size: 0.88rem;
+    }
+
+    textarea {
+      width: 100%;
+      min-height: 62px;
+      resize: vertical;
+    }
+
+    .mono {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 0.8rem;
+    }
+
+    .muted { color: var(--muted); font-size: 0.84rem; }
+
+    form {
+      display: flex;
+      flex-direction: column;
+      gap: 0.7rem;
+    }
+
+    .row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.55rem;
+    }
+
+    .row.between {
+      justify-content: space-between;
+    }
+
+    label.check {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.4rem;
+      font-size: 0.85rem;
+      cursor: pointer;
+    }
+
+    button {
+      padding: 0.48rem 0.9rem;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--text);
+      font: inherit;
+      font-size: 0.85rem;
+      font-weight: 500;
+      cursor: pointer;
+    }
+
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+
+    button.primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #ffffff;
+    }
+    button.primary:hover:not(:disabled) { background: var(--accent-hover); }
+
+    button.ok {
+      background: var(--ok);
+      border-color: var(--ok);
+      color: #052e16;
+    }
+    button.ok:hover:not(:disabled) { background: var(--ok-hover); color: #ffffff; }
+
+    button.warn {
+      background: var(--warn);
+      border-color: var(--warn);
+      color: #0f172a;
+    }
+    button.warn:hover:not(:disabled) { background: var(--warn-hover); }
+
+    button.danger {
+      background: var(--danger);
+      border-color: var(--danger);
+      color: #ffffff;
+    }
+    button.danger:hover:not(:disabled) { background: var(--danger-hover); }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+      padding: 0.2rem 0.6rem;
+      border-radius: 999px;
+      font-size: 0.76rem;
+      font-weight: 600;
+      border: 1px solid var(--border);
+      background: var(--bg);
+    }
+
+    .badge.ok { border-color: var(--ok); color: var(--ok); }
+    .badge.warn { border-color: var(--warn); color: var(--warn); }
+    .badge.danger { border-color: var(--danger); color: var(--danger); }
+    .badge.accent { border-color: var(--accent); color: var(--accent); }
+
+    .steps {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 0.5rem;
+      margin: 0.75rem 0;
+    }
+
+    @media (max-width: 640px) {
+      .steps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+
+    .step {
+      padding: 0.55rem 0.7rem;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      font-size: 0.8rem;
+      color: var(--muted);
+    }
+
+    .step.active {
+      border-color: var(--accent);
+      color: var(--text);
+      font-weight: 600;
+    }
+
+    .step.waiting {
+      border-color: var(--warn);
+      color: var(--warn);
+      font-weight: 600;
+    }
+
+    .step.done {
+      border-color: var(--ok);
+      color: var(--ok);
+    }
+
+    .step.failed {
+      border-color: var(--danger);
+      color: var(--danger);
+    }
+
+    .box {
+      padding: 0.75rem 0.9rem;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      font-size: 0.86rem;
+      line-height: 1.45;
+    }
+
+    .banner {
+      padding: 0.65rem 0.85rem;
+      border-radius: 8px;
+      font-size: 0.84rem;
+      margin-top: 0.65rem;
+    }
+
+    .banner.warn {
+      border: 1px solid var(--warn);
+      background: rgba(245, 158, 11, 0.12);
+      color: var(--text);
+    }
+
+    .banner.danger {
+      border: 1px solid var(--danger);
+      background: rgba(239, 68, 68, 0.14);
+      color: var(--text);
+    }
+
+    .banner.ok {
+      border: 1px solid var(--ok);
+      background: rgba(34, 197, 94, 0.12);
+      color: var(--text);
+    }
+
+    ul.timeline {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 0.45rem;
+      max-height: 260px;
+      overflow-y: auto;
+    }
+
+    ul.timeline li {
+      display: grid;
+      grid-template-columns: auto auto 1fr;
+      gap: 0.55rem;
+      align-items: baseline;
+      padding: 0.45rem 0.6rem;
+      border-radius: 8px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      font-size: 0.82rem;
+    }
+
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+
+    .hidden { display: none; }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header class="card">
+      <div>
+        <h1>03 · Durable Execution (Temporal)</h1>
+        <p>Deterministic replay · Zero-memory HITL wait · Validated Updates · Saga compensation</p>
+      </div>
+      <div class="row">
+        <label class="muted" for="apiBase">API</label>
+        <input id="apiBase" type="url" value="http://localhost:8000" size="22" />
+        <span id="healthBadge" class="badge">Checking...</span>
+        <a id="temporalUiLink" href="http://localhost:8233" target="_blank" rel="noreferrer" class="mono">Temporal UI ↗</a>
+      </div>
+    </header>
+
+    <section class="card">
+      <h2>1. Start or Attach to a Durable AI Workflow</h2>
+      <form id="startForm">
+        <textarea id="promptInput" required>Issue a $2,500 SLA credit and notify enterprise account ACME-42 about yesterday's EU outage.</textarea>
+        <div class="row">
+          <label class="muted" for="workflowIdInput">Workflow ID (optional):</label>
+          <input id="workflowIdInput" type="text" placeholder="auto-generated or business key" size="26" />
+          <label class="muted" for="timeoutInput">Approval timeout (s):</label>
+          <input id="timeoutInput" type="number" value="300" min="10" max="86400" style="width: 86px;" />
+        </div>
+        <div class="row">
+          <label class="check">
+            <input id="flakyToggle" type="checkbox" checked />
+            Simulate flaky research tool (fail attempt #1 → auto-retry)
+          </label>
+          <label class="check">
+            <input id="commitFailToggle" type="checkbox" />
+            Simulate commit failure (trigger Saga rollback)
+          </label>
+        </div>
+        <div class="row between">
+          <div class="row">
+            <button type="submit" class="primary" id="startBtn">Start Workflow</button>
+            <button type="button" id="attachBtn">Attach to ID</button>
+            <button type="button" id="refreshBtn" disabled>Query State</button>
+          </div>
+          <button type="button" class="danger" id="cancelBtn" disabled>Cancel Workflow</button>
+        </div>
+      </form>
+      <div id="formMessage" class="banner hidden"></div>
+    </section>
+
+    <section id="statusCard" class="card hidden">
+      <div class="row between">
+        <div class="row">
+          <h2 style="margin: 0;">2. Durable Execution State</h2>
+          <span id="phaseBadge" class="badge">QUEUED</span>
+          <span id="temporalStatusBadge" class="badge mono">RUNNING</span>
+        </div>
+        <div class="row">
+          <span id="activeWorkflowId" class="mono muted"></span>
+          <a id="workflowUiLink" href="#" target="_blank" rel="noreferrer" class="mono">Inspect History ↗</a>
+        </div>
+      </div>
+
+      <div class="steps">
+        <div id="stepResearch" class="step">1. Research (Activity + Retry)</div>
+        <div id="stepDraft" class="step">2. LLM Draft (Activity)</div>
+        <div id="stepHitl" class="step">3. HITL Gate (Durable Wait)</div>
+        <div id="stepExecute" class="step">4. Execute / Saga</div>
+      </div>
+
+      <div id="workerOfflineBanner" class="banner warn hidden">
+        <strong>Worker temporarily offline:</strong> Temporal is durably holding this workflow's event history.
+        Restart <code>uv run python -m worker</code> and Temporal will deterministically replay and resume right where it stopped!
+      </div>
+
+      <div id="researchBox" class="box hidden" style="margin-top: 0.65rem;"></div>
+      <div id="outcomeBanner" class="banner hidden"></div>
+    </section>
+
+    <section id="hitlCard" class="card highlight hidden">
+      <div class="row between">
+        <h2 style="margin: 0;">3. Human-in-the-Loop Approval (Temporal Update)</h2>
+        <span id="revisionBadge" class="badge warn">Revision #0</span>
+      </div>
+      <p class="muted" style="margin: 0.35rem 0 0.7rem;">
+        The workflow is paused inside <code>workflow.wait_condition(...)</code> using zero worker memory.
+        Try stopping and restarting your worker terminal before clicking Approve or Revise!
+      </p>
+      <div id="draftBox" class="box"></div>
+
+      <div style="margin-top: 0.8rem; display: flex; flex-direction: column; gap: 0.6rem;">
+        <div class="row">
+          <label class="muted" for="reviewerInput">Reviewer:</label>
+          <input id="reviewerInput" type="text" value="alice@company.com" size="22" />
+          <label class="muted" for="commentInput">Comment / Revision Feedback:</label>
+          <input id="commentInput" type="text" placeholder="Required for Revise; optional for Approve/Reject" style="flex: 1; min-width: 220px;" />
+        </div>
+        <div class="row">
+          <button type="button" class="ok" id="approveBtn">Approve &amp; Execute</button>
+          <button type="button" class="warn" id="reviseBtn">Request Revision</button>
+          <button type="button" class="danger" id="rejectBtn">Reject</button>
+        </div>
+        <div id="decisionFeedback" class="banner hidden"></div>
+      </div>
+    </section>
+
+    <section id="timelineCard" class="card hidden">
+      <h2>4. Workflow Event Timeline (Deterministic <code>workflow.now()</code>)</h2>
+      <ul id="timelineList" class="timeline"></ul>
+    </section>
+  </div>
+
+  <script>
+    const els = {
+      apiBase: document.getElementById("apiBase"),
+      healthBadge: document.getElementById("healthBadge"),
+      temporalUiLink: document.getElementById("temporalUiLink"),
+      startForm: document.getElementById("startForm"),
+      promptInput: document.getElementById("promptInput"),
+      workflowIdInput: document.getElementById("workflowIdInput"),
+      timeoutInput: document.getElementById("timeoutInput"),
+      flakyToggle: document.getElementById("flakyToggle"),
+      commitFailToggle: document.getElementById("commitFailToggle"),
+      startBtn: document.getElementById("startBtn"),
+      attachBtn: document.getElementById("attachBtn"),
+      refreshBtn: document.getElementById("refreshBtn"),
+      cancelBtn: document.getElementById("cancelBtn"),
+      formMessage: document.getElementById("formMessage"),
+      statusCard: document.getElementById("statusCard"),
+      phaseBadge: document.getElementById("phaseBadge"),
+      temporalStatusBadge: document.getElementById("temporalStatusBadge"),
+      activeWorkflowId: document.getElementById("activeWorkflowId"),
+      workflowUiLink: document.getElementById("workflowUiLink"),
+      stepResearch: document.getElementById("stepResearch"),
+      stepDraft: document.getElementById("stepDraft"),
+      stepHitl: document.getElementById("stepHitl"),
+      stepExecute: document.getElementById("stepExecute"),
+      workerOfflineBanner: document.getElementById("workerOfflineBanner"),
+      researchBox: document.getElementById("researchBox"),
+      outcomeBanner: document.getElementById("outcomeBanner"),
+      hitlCard: document.getElementById("hitlCard"),
+      revisionBadge: document.getElementById("revisionBadge"),
+      draftBox: document.getElementById("draftBox"),
+      reviewerInput: document.getElementById("reviewerInput"),
+      commentInput: document.getElementById("commentInput"),
+      approveBtn: document.getElementById("approveBtn"),
+      reviseBtn: document.getElementById("reviseBtn"),
+      rejectBtn: document.getElementById("rejectBtn"),
+      decisionFeedback: document.getElementById("decisionFeedback"),
+      timelineCard: document.getElementById("timelineCard"),
+      timelineList: document.getElementById("timelineList"),
+    };
+
+    const TERMINAL_PHASES = new Set([
+      "COMPLETED", "REJECTED", "TIMED_OUT", "CANCELLED", "COMPENSATED_FAILURE", "FAILED"
+    ]);
+
+    let currentWorkflowId = null;
+    let sseAbort = null;
+    let temporalUiBase = "http://localhost:8233";
+    let temporalNamespace = "default";
+
+    function apiUrl(path) {
+      return `${els.apiBase.value.replace(/\/$/, "")}${path}`;
+    }
+
+    function showBanner(el, type, text) {
+      el.className = `banner ${type}`;
+      el.textContent = text;
+    }
+
+    function hideBanner(el) {
+      el.className = "banner hidden";
+      el.textContent = "";
+    }
+
+    function phaseClass(phase) {
+      if (phase === "COMPLETED") return "ok";
+      if (phase === "WAITING_FOR_APPROVAL" || phase === "COMPENSATING") return "warn";
+      if (["FAILED", "COMPENSATED_FAILURE", "REJECTED", "TIMED_OUT", "CANCELLED"].includes(phase)) return "danger";
+      return "accent";
+    }
+
+    async function checkHealth() {
+      try {
+        const res = await fetch(apiUrl("/health"));
+        const data = await res.json();
+        if (data.temporal_ui_url) {
+          temporalUiBase = data.temporal_ui_url.replace(/\/$/, "");
+          els.temporalUiLink.href = temporalUiBase;
+        }
+        if (data.namespace) {
+          temporalNamespace = data.namespace;
+        }
+        if (data.temporal_connected) {
+          els.healthBadge.className = "badge ok";
+          els.healthBadge.textContent = `Temporal OK (${data.task_queue})`;
+        } else {
+          els.healthBadge.className = "badge danger";
+          els.healthBadge.textContent = "Temporal Unreachable";
+        }
+      } catch {
+        els.healthBadge.className = "badge danger";
+        els.healthBadge.textContent = "API Offline";
+      }
+    }
+
+    function updateStepIndicator(state) {
+      const p = state.phase;
+      [els.stepResearch, els.stepDraft, els.stepHitl, els.stepExecute].forEach((s) => {
+        s.className = "step";
+      });
+
+      if (p === "RESEARCHING") {
+        els.stepResearch.classList.add("active");
+      } else if (state.research) {
+        els.stepResearch.classList.add("done");
+      }
+
+      if (p === "DRAFTING") {
+        els.stepDraft.classList.add("active");
+      } else if (state.draft) {
+        els.stepDraft.classList.add("done");
+      }
+
+      if (p === "WAITING_FOR_APPROVAL") {
+        els.stepHitl.classList.add("waiting");
+      } else if (["EXECUTING", "COMPENSATING", "COMPLETED", "COMPENSATED_FAILURE"].includes(p)) {
+        els.stepHitl.classList.add("done");
+      } else if (["REJECTED", "TIMED_OUT", "CANCELLED"].includes(p)) {
+        els.stepHitl.classList.add("failed");
+      }
+
+      if (p === "EXECUTING" || p === "COMPENSATING") {
+        els.stepExecute.classList.add("active");
+      } else if (p === "COMPLETED") {
+        els.stepExecute.classList.add("done");
+      } else if (["COMPENSATED_FAILURE", "FAILED"].includes(p)) {
+        els.stepExecute.classList.add("failed");
+      }
+    }
+
+    function renderState(state) {
+      els.statusCard.classList.remove("hidden");
+      els.timelineCard.classList.remove("hidden");
+
+      els.activeWorkflowId.textContent = state.workflow_id;
+      els.workflowUiLink.href = `${temporalUiBase}/namespaces/${encodeURIComponent(temporalNamespace)}/workflows/${encodeURIComponent(state.workflow_id)}`;
+
+      els.phaseBadge.className = `badge ${phaseClass(state.phase)}`;
+      els.phaseBadge.textContent = state.phase;
+
+      els.temporalStatusBadge.textContent = `Temporal: ${state.temporal_status}`;
+      els.temporalStatusBadge.className = `badge mono ${state.temporal_status === "RUNNING" ? "accent" : ""}`;
+
+      const isTerminal = TERMINAL_PHASES.has(state.phase) || state.temporal_status !== "RUNNING";
+      els.cancelBtn.disabled = isTerminal;
+      els.refreshBtn.disabled = false;
+
+      els.workerOfflineBanner.classList.toggle("hidden", state.worker_reachable !== false);
+
+      updateStepIndicator(state);
+
+      if (state.research) {
+        els.researchBox.classList.remove("hidden");
+        els.researchBox.innerHTML =
+          `<strong>Research Findings</strong> (completed in <code>${state.research.attempts_used}</code> attempt(s)): ` +
+          `${escapeHtml(state.research.findings)}<br/>` +
+          `<span class="muted">Sources: ${state.research.sources.map(escapeHtml).join(", ")}</span>`;
+      } else {
+        els.researchBox.classList.add("hidden");
+      }
+
+      if (state.phase === "WAITING_FOR_APPROVAL" && state.draft && state.worker_reachable) {
+        els.hitlCard.classList.remove("hidden");
+        els.revisionBadge.textContent = `Revision #${state.revision} / ${state.max_revisions}`;
+        els.reviseBtn.disabled = state.revision >= state.max_revisions;
+        els.draftBox.innerHTML =
+          `<strong>Proposed Action:</strong> ${escapeHtml(state.draft.proposed_action)}<br/>` +
+          `<strong>Summary:</strong> ${escapeHtml(state.draft.summary)}<br/>` +
+          `<span class="muted"><strong>Impact:</strong> ${escapeHtml(state.draft.estimated_impact)}</span>`;
+      } else {
+        els.hitlCard.classList.add("hidden");
+      }
+
+      if (state.result && isTerminal) {
+        const tone = state.phase === "COMPLETED" ? "ok" : "warn";
+        showBanner(els.outcomeBanner, tone, state.result);
+      } else if (state.error && state.worker_reachable !== false) {
+        showBanner(els.outcomeBanner, "danger", state.error);
+      } else {
+        hideBanner(els.outcomeBanner);
+      }
+
+      els.timelineList.innerHTML = "";
+      for (const entry of state.timeline || []) {
+        const li = document.createElement("li");
+        const timeText = entry.timestamp.replace("T", " ").slice(11, 19) + "Z";
+        li.innerHTML =
+          `<span class="mono muted">${escapeHtml(timeText)}</span>` +
+          `<span class="badge ${phaseClass(entry.phase)}">${escapeHtml(entry.phase)}</span>` +
+          `<span>${escapeHtml(entry.detail)}</span>`;
+        els.timelineList.appendChild(li);
+      }
+    }
+
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function closeStream() {
+      if (sseAbort) {
+        sseAbort.abort();
+        sseAbort = null;
+      }
+    }
+
+    async function subscribeEvents(workflowId) {
+      closeStream();
+      sseAbort = new AbortController();
+      try {
+        const res = await fetch(apiUrl(`/api/v1/workflows/${encodeURIComponent(workflowId)}/events`), {
+          headers: { Accept: "text/event-stream" },
+          signal: sseAbort.signal,
+        });
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({ detail: res.statusText }));
+          showBanner(els.formMessage, "danger", `Stream error (${res.status}): ${err.detail}`);
+          return;
+        }
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = "";
+
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const frames = buffer.split("\n\n");
+          buffer = frames.pop() || "";
+
+          for (const frame of frames) {
+            const lines = frame.split("\n");
+            let dataStr = "";
+            for (const line of lines) {
+              if (line.startsWith("data:")) {
+                dataStr += line.slice(5).trim();
+              }
+            }
+            if (dataStr) {
+              try {
+                const state = JSON.parse(dataStr);
+                renderState(state);
+              } catch {
+                // Ignore malformed partial frame
+              }
+            }
+          }
+        }
+      } catch (err) {
+        if (err.name !== "AbortError") {
+          showBanner(els.formMessage, "warn", `SSE connection interrupted: ${err.message}. Click 'Query State' to refresh.`);
+        }
+      }
+    }
+
+    async function queryCurrentState() {
+      if (!currentWorkflowId) return;
+      const res = await fetch(apiUrl(`/api/v1/workflows/${encodeURIComponent(currentWorkflowId)}`));
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({ detail: res.statusText }));
+        showBanner(els.formMessage, "danger", `Query failed (${res.status}): ${err.detail}`);
+        return;
+      }
+      const state = await res.json();
+      renderState(state);
+    }
+
+    els.startForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      hideBanner(els.formMessage);
+      hideBanner(els.decisionFeedback);
+
+      const body = {
+        prompt: els.promptInput.value.trim(),
+        simulate_flaky_tool: els.flakyToggle.checked,
+        simulate_commit_failure: els.commitFailToggle.checked,
+        approval_timeout_seconds: Number(els.timeoutInput.value) || 300,
+      };
+      const customId = els.workflowIdInput.value.trim();
+      if (customId) body.workflow_id = customId;
+
+      try {
+        const res = await fetch(apiUrl("/api/v1/workflows"), {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          showBanner(els.formMessage, "danger", `Start failed (${res.status}): ${data.detail}`);
+          return;
+        }
+        currentWorkflowId = data.workflow_id;
+        els.workflowIdInput.value = data.workflow_id;
+        if (data.already_existed) {
+          showBanner(els.formMessage, "warn", `Idempotent start: attached to existing workflow '${data.workflow_id}'.`);
+        } else {
+          showBanner(els.formMessage, "ok", `Started durable workflow '${data.workflow_id}'.`);
+        }
+        subscribeEvents(currentWorkflowId);
+      } catch (err) {
+        showBanner(els.formMessage, "danger", `Network error: ${err.message}`);
+      }
+    });
+
+    els.attachBtn.addEventListener("click", () => {
+      const id = els.workflowIdInput.value.trim();
+      if (!id) {
+        showBanner(els.formMessage, "warn", "Enter an existing Workflow ID to attach.");
+        return;
+      }
+      hideBanner(els.formMessage);
+      hideBanner(els.decisionFeedback);
+      currentWorkflowId = id;
+      subscribeEvents(currentWorkflowId);
+    });
+
+    els.refreshBtn.addEventListener("click", () => {
+      queryCurrentState();
+    });
+
+    els.cancelBtn.addEventListener("click", async () => {
+      if (!currentWorkflowId) return;
+      try {
+        const res = await fetch(apiUrl(`/api/v1/workflows/${encodeURIComponent(currentWorkflowId)}/cancel`), {
+          method: "POST",
+        });
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({ detail: res.statusText }));
+          showBanner(els.formMessage, "danger", `Cancel failed: ${err.detail}`);
+        } else {
+          showBanner(els.formMessage, "warn", `Cancellation requested for '${currentWorkflowId}'.`);
+        }
+      } catch (err) {
+        showBanner(els.formMessage, "danger", `Network error: ${err.message}`);
+      }
+    });
+
+    async function sendDecision(action) {
+      if (!currentWorkflowId) return;
+      hideBanner(els.decisionFeedback);
+      const payload = {
+        action,
+        reviewer: els.reviewerInput.value.trim() || "operator",
+        comment: els.commentInput.value.trim() || null,
+      };
+      try {
+        const res = await fetch(apiUrl(`/api/v1/workflows/${encodeURIComponent(currentWorkflowId)}/decision`), {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          showBanner(els.decisionFeedback, "danger", `Rejected by Temporal Update Validator (${res.status}): ${data.detail}`);
+          return;
+        }
+        showBanner(els.decisionFeedback, "ok", data.message);
+        if (action === "revise") {
+          els.commentInput.value = "";
+        }
+      } catch (err) {
+        showBanner(els.decisionFeedback, "danger", `Network error: ${err.message}`);
+      }
+    }
+
+    els.approveBtn.addEventListener("click", () => sendDecision("approve"));
+    els.reviseBtn.addEventListener("click", () => sendDecision("revise"));
+    els.rejectBtn.addEventListener("click", () => sendDecision("reject"));
+
+    els.apiBase.addEventListener("change", checkHealth);
+    checkHealth();
+  </script>
+</body>
+</html>

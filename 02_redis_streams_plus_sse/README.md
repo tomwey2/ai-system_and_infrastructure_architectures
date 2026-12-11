@@ -16,9 +16,12 @@ The **Redis Streams + SSE** pattern implements an **Event-Driven Asynchronous Re
 
 ```mermaid
 flowchart LR
-    Frontend["Frontend<br/>(Client)"] <-- "POST /runs (202)<br/>SSE (Last-Event-ID)" --> API["Stateless Backend<br/>(API / SSE)"]
-    API <-- "XADD Commands<br/>XREAD Events" --> Redis[("Redis<br/>Streams")]
-    Redis <-- "XREADGROUP Jobs<br/>XADD Events" --> Worker["AI Worker<br/>Pool"]
+    Frontend["Frontend<br/>(Client)"] -- "POST /runs (202)" --> API["Stateless Backend<br/>(API / SSE)"]
+    API -- "SSE (Last-Event-ID)" --> Frontend
+    API -- "XADD Commands" --> Redis[("Redis<br/>Streams")]
+    Redis -- "XREAD Events" --> API 
+    Redis -- "XREADGROUP Jobs" --> Worker["AI Worker<br/>Pool"]
+    Worker -- "XADD Events" --> Redis
 ```
 
 ### Pattern Profile

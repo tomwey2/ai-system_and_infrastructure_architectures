@@ -1,0 +1,1103 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>06 · Control Plane + MicroVM / Container Sandbox — Interactive Console</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #0f172a;
+      --panel: #1e293b;
+      --panel-alt: #162033;
+      --border: #334155;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --accent-hover: #0ea5e9;
+      --danger: #ef4444;
+      --danger-hover: #dc2626;
+      --ok: #22c55e;
+      --ok-hover: #16a34a;
+      --warn: #f59e0b;
+      --warn-hover: #d97706;
+      --purple: #a78bfa;
+    }
+
+    @media (prefers-color-scheme: light) {
+      :root {
+        --bg: #f8fafc;
+        --panel: #ffffff;
+        --panel-alt: #f1f5f9;
+        --border: #cbd5e1;
+        --text: #0f172a;
+        --muted: #475569;
+        --accent: #0284c7;
+        --accent-hover: #0369a1;
+        --purple: #7c3aed;
+      }
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      justify-content: center;
+      padding: 1.5rem 1rem 3rem;
+    }
+
+    .app {
+      width: 100%;
+      max-width: 1180px;
+      display: flex;
+      flex-direction: column;
+      gap: 1rem;
+    }
+
+    .card {
+      padding: 1rem 1.25rem;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+    }
+
+    .card.ok-border {
+      border-color: var(--ok);
+      box-shadow: 0 0 0 1px rgba(34, 197, 94, 0.22);
+    }
+
+    .card.warn-border {
+      border-color: var(--warn);
+      box-shadow: 0 0 0 1px rgba(245, 158, 11, 0.25);
+    }
+
+    .card.danger-border {
+      border-color: var(--danger);
+      box-shadow: 0 0 0 1px rgba(239, 68, 68, 0.25);
+    }
+
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 0.75rem;
+    }
+
+    header h1 { margin: 0; font-size: 1.18rem; }
+    header p { margin: 0.2rem 0 0; font-size: 0.84rem; color: var(--muted); }
+    h2 { margin: 0 0 0.65rem; font-size: 0.96rem; }
+    h3 { margin: 0 0 0.45rem; font-size: 0.86rem; }
+
+    input[type="url"], input[type="text"], input[type="number"], select, textarea {
+      padding: 0.45rem 0.65rem;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--text);
+      font-family: inherit;
+      font-size: 0.85rem;
+    }
+
+    textarea {
+      width: 100%;
+      resize: vertical;
+      line-height: 1.45;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 0.8rem;
+    }
+
+    .mono {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 0.78rem;
+    }
+
+    .muted { color: var(--muted); font-size: 0.82rem; }
+
+    .row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.55rem;
+    }
+
+    .row.between { justify-content: space-between; }
+
+    .grid-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 1rem;
+    }
+
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 0.75rem;
+    }
+
+    .grid-4 {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 0.75rem;
+    }
+
+    @media (max-width: 900px) {
+      .grid-2, .grid-3, .grid-4 { grid-template-columns: 1fr; }
+    }
+
+    button {
+      padding: 0.48rem 0.85rem;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--panel-alt);
+      color: var(--text);
+      font-size: 0.83rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.15s, border-color 0.15s, opacity 0.15s;
+    }
+
+    button:hover:not(:disabled) {
+      border-color: var(--accent);
+    }
+
+    button.primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #082f49;
+    }
+    button.primary:hover:not(:disabled) {
+      background: var(--accent-hover);
+      border-color: var(--accent-hover);
+    }
+
+    button.danger {
+      background: var(--danger);
+      border-color: var(--danger);
+      color: #fff;
+    }
+    button.danger:hover:not(:disabled) {
+      background: var(--danger-hover);
+    }
+
+    button.ok {
+      background: var(--ok);
+      border-color: var(--ok);
+      color: #052e16;
+    }
+
+    button.warn {
+      background: var(--warn);
+      border-color: var(--warn);
+      color: #451a03;
+    }
+
+    button.small {
+      padding: 0.3rem 0.55rem;
+      font-size: 0.76rem;
+    }
+
+    button:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.3rem;
+      padding: 0.2rem 0.55rem;
+      border-radius: 999px;
+      font-size: 0.74rem;
+      font-weight: 600;
+      border: 1px solid var(--border);
+      background: var(--panel-alt);
+      white-space: nowrap;
+    }
+
+    .badge.ok { border-color: var(--ok); color: var(--ok); }
+    .badge.warn { border-color: var(--warn); color: var(--warn); }
+    .badge.danger { border-color: var(--danger); color: var(--danger); }
+    .badge.accent { border-color: var(--accent); color: var(--accent); }
+    .badge.purple { border-color: var(--purple); color: var(--purple); }
+
+    .stat-box {
+      padding: 0.65rem 0.85rem;
+      border-radius: 10px;
+      background: var(--panel-alt);
+      border: 1px solid var(--border);
+    }
+
+    .stat-label { font-size: 0.72rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+    .stat-val { font-size: 1.05rem; font-weight: 700; margin-top: 0.15rem; }
+
+    .preset-btn {
+      text-align: left;
+      padding: 0.65rem 0.8rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.2rem;
+    }
+    .preset-btn.active {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 1px var(--accent);
+    }
+    .preset-title { font-size: 0.84rem; font-weight: 700; }
+    .preset-desc { font-size: 0.74rem; color: var(--muted); font-weight: 400; }
+
+    .log-box {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 0.7rem;
+      max-height: 410px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 0.5rem;
+    }
+
+    .event-item {
+      padding: 0.5rem 0.65rem;
+      border-radius: 8px;
+      background: var(--panel-alt);
+      border-left: 3px solid var(--border);
+      font-size: 0.8rem;
+    }
+    .event-item.cp { border-left-color: var(--purple); }
+    .event-item.sbx { border-left-color: var(--accent); }
+    .event-item.ok { border-left-color: var(--ok); }
+    .event-item.warn { border-left-color: var(--warn); }
+    .event-item.danger { border-left-color: var(--danger); }
+
+    pre {
+      margin: 0.35rem 0 0;
+      padding: 0.5rem 0.65rem;
+      border-radius: 6px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      overflow-x: auto;
+      font-size: 0.75rem;
+      line-height: 1.4;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.79rem;
+    }
+    th, td {
+      text-align: left;
+      padding: 0.45rem 0.55rem;
+      border-bottom: 1px solid var(--border);
+    }
+    th { color: var(--muted); font-weight: 600; font-size: 0.73rem; text-transform: uppercase; }
+
+    .pill-tabs {
+      display: flex;
+      gap: 0.4rem;
+      flex-wrap: wrap;
+    }
+    .pill-tabs button.active {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #082f49;
+    }
+
+    .banner {
+      padding: 0.65rem 0.85rem;
+      border-radius: 8px;
+      font-size: 0.81rem;
+      border: 1px solid var(--border);
+      background: var(--panel-alt);
+    }
+    .banner.warn {
+      border-color: var(--warn);
+      color: var(--warn);
+    }
+    .banner.ok {
+      border-color: var(--ok);
+      color: var(--ok);
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <!-- Header -->
+    <div class="card">
+      <header>
+        <div>
+          <h1>06 · Control Plane + MicroVM / Container Sandbox</h1>
+          <p>Strict trust-boundary separation: Control Plane holds secrets &amp; agent logic; ephemeral Data Plane sandboxes execute untrusted code over audited RPC.</p>
+        </div>
+        <div class="row">
+          <label class="muted" for="apiBase">Control Plane URL</label>
+          <input id="apiBase" type="url" value="http://localhost:8000" style="width: 200px;" />
+          <button id="refreshAllBtn" class="small">Refresh</button>
+        </div>
+      </header>
+
+      <div id="isolationBanner" class="banner" style="margin-top: 0.8rem;">
+        Connecting to Control Plane...
+      </div>
+
+      <div class="grid-4" style="margin-top: 0.8rem;">
+        <div class="stat-box">
+          <div class="stat-label">Isolation Backend</div>
+          <div class="stat-val" id="statBackend">—</div>
+          <div class="muted mono" id="statImage">—</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-label">Warm Pool Ready</div>
+          <div class="stat-val" id="statWarm">—</div>
+          <div class="muted" id="statClaims">—</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-label">Warm Claim vs Cold Boot</div>
+          <div class="stat-val" id="statLatency">—</div>
+          <div class="muted" id="statActive">—</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-label">Control Plane Secrets</div>
+          <div class="stat-val" style="font-size: 0.85rem;" id="statSecret">—</div>
+          <div class="muted">Never injected into sandboxes</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Section 1: Autonomous Coding Agent Tasks (Evaluator-Optimizer over Sandbox) -->
+    <div class="card">
+      <div class="row between" style="margin-bottom: 0.6rem;">
+        <div>
+          <h2 style="margin-bottom: 0.15rem;">1. Autonomous Coding &amp; Audit Agent (Control Plane → Sandbox RPC)</h2>
+          <div class="muted">Select a scenario to watch the Control Plane claim a sandbox, run untrusted code, enforce policies, harvest artifacts, and tear down the sandbox via live SSE.</div>
+        </div>
+        <div class="row">
+          <label class="row muted" style="font-size: 0.8rem;">
+            <input type="checkbox" id="keepAliveChk" />
+            Keep sandbox alive after task
+          </label>
+          <button id="runTaskBtn" class="primary">Launch Agent Task</button>
+        </div>
+      </div>
+
+      <div class="grid-4" id="presetGrid">
+        <button class="preset-btn active" data-preset="self_healing_data_analysis">
+          <span class="preset-title">Self-Healing Coding Loop</span>
+          <span class="preset-desc">Evaluator-Optimizer: Attempt #1 fails unittest on dirty CSV → patches → Attempt #2 passes &amp; harvests report.json.</span>
+        </button>
+        <button class="preset-btn" data-preset="security_boundary_audit">
+          <span class="preset-title">Security Boundary Audit</span>
+          <span class="preset-desc">Probes leaked env secrets, read-only rootfs, network egress/IMDS, and Control Plane ../../ path-traversal DENY.</span>
+        </button>
+        <button class="preset-btn" data-preset="timeout_and_resource_guard">
+          <span class="preset-title">Runaway Timeout Guard</span>
+          <span class="preset-desc">Executes an infinite loop inside the sandbox; verifies SIGKILL process-group containment &amp; clean teardown.</span>
+        </button>
+        <button class="preset-btn" data-preset="custom_python_task">
+          <span class="preset-title">Custom Python Task</span>
+          <span class="preset-desc">Ship your own untrusted Python script into an ephemeral sandbox and inspect stdout + workspace artifacts.</span>
+        </button>
+      </div>
+
+      <div id="customCodeBox" style="display: none; margin-top: 0.75rem;">
+        <label class="muted" for="customCodeInput">Custom Python Script (written to <span class="mono">/workspace/script.py</span>):</label>
+        <textarea id="customCodeInput" rows="5">import json, math, os
+from pathlib import Path
+
+primes = [n for n in range(2, 100) if all(n % d != 0 for d in range(2, int(math.isqrt(n)) + 1))]
+Path("primes.json").write_text(json.dumps({"count": len(primes), "primes": primes}, indent=2))
+print(f"Found {len(primes)} primes under 100. CONTROL_PLANE keys visible: {[k for k in os.environ if k.startswith('CONTROL_PLANE_')]}")
+</textarea>
+      </div>
+
+      <div class="grid-2" style="margin-top: 0.9rem;">
+        <div>
+          <div class="row between" style="margin-bottom: 0.45rem;">
+            <h3>Live SSE Execution &amp; RPC Timeline</h3>
+            <span id="taskStatusBadge" class="badge">IDLE</span>
+          </div>
+          <div id="sseTimeline" class="log-box">
+            <div class="muted">Click <strong>Launch Agent Task</strong> to stream Control Plane thoughts, sandbox RPC calls, stdout/stderr, and teardown events in real time.</div>
+          </div>
+        </div>
+
+        <div>
+          <div class="row between" style="margin-bottom: 0.45rem;">
+            <h3>Harvested Artifacts &amp; Task Summary</h3>
+            <span id="taskMetaBadge" class="badge mono">—</span>
+          </div>
+          <div id="artifactsBox" class="log-box">
+            <div class="muted">Validated output artifacts extracted from <span class="mono">/workspace</span> before ephemeral sandbox destruction will appear here.</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Section 2: Direct Sandbox Lifecycle, Interactive RPC Console & File Explorer -->
+    <div class="card">
+      <div class="row between" style="margin-bottom: 0.65rem;">
+        <div>
+          <h2 style="margin-bottom: 0.15rem;">2. Interactive Sandbox Pool, RPC REPL &amp; Workspace Explorer</h2>
+          <div class="muted">Claim an ephemeral sandbox directly from the warm pool, execute untrusted Python/shell snippets, test Policy Engine guardrails, and inspect/destroy sandboxes.</div>
+        </div>
+        <div class="row">
+          <button id="claimSandboxBtn" class="ok">+ Claim Sandbox from Pool</button>
+          <button id="destroySelectedBtn" class="danger" disabled>Destroy Selected</button>
+        </div>
+      </div>
+
+      <div style="overflow-x: auto; margin-bottom: 0.9rem;">
+        <table>
+          <thead>
+            <tr>
+              <th>Sandbox ID</th>
+              <th>State</th>
+              <th>Boot Mode</th>
+              <th>Isolation Flags</th>
+              <th>RPCs</th>
+              <th>Owner / Task</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody id="sandboxTableBody">
+            <tr><td colspan="7" class="muted">Loading sandboxes...</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="grid-2">
+        <!-- Interactive RPC REPL -->
+        <div>
+          <div class="row between" style="margin-bottom: 0.45rem;">
+            <h3>Direct RPC Console <span id="selectedSbxLabel" class="badge accent mono">none selected</span></h3>
+            <div class="row">
+              <select id="execKind">
+                <option value="python">exec.python</option>
+                <option value="shell">exec.shell</option>
+              </select>
+              <input id="execTimeout" type="number" value="5" min="1" max="20" step="0.5" style="width: 70px;" title="Timeout (seconds)" />
+              <button id="execRunBtn" class="primary small" disabled>Run RPC</button>
+            </div>
+          </div>
+
+          <div class="row" style="margin-bottom: 0.45rem;">
+            <span class="muted">Quick probes:</span>
+            <button class="small" data-probe="env">Dump Env Secrets</button>
+            <button class="small" data-probe="net">Probe Network/RootFS</button>
+            <button class="small" data-probe="timeout">Trigger Timeout</button>
+            <button class="small warn" id="probeTraversalBtn">Test ../../etc/passwd (Policy DENY)</button>
+          </div>
+
+          <textarea id="replInput" rows="5">import os, socket
+print("UID:", os.getuid(), "Hostname:", socket.gethostname())
+print("Visible env keys:", sorted(os.environ.keys()))
+print("Leaked CONTROL_PLANE secrets:", [k for k in os.environ if k.startswith("CONTROL_PLANE_")])</textarea>
+
+          <div id="replOutput" style="margin-top: 0.5rem;">
+            <pre class="muted">Select or claim an active sandbox above, then click Run RPC.</pre>
+          </div>
+        </div>
+
+        <!-- Workspace Files & Policy Audit Log -->
+        <div>
+          <div class="row between" style="margin-bottom: 0.45rem;">
+            <div class="pill-tabs">
+              <button id="tabFilesBtn" class="small active">Workspace Files (fs.list)</button>
+              <button id="tabAuditBtn" class="small">Control Plane Policy Audit</button>
+            </div>
+            <button id="refreshRightPanelBtn" class="small">Reload</button>
+          </div>
+
+          <div id="filesPanel">
+            <div class="row" style="margin-bottom: 0.45rem;">
+              <input id="writeFilePath" type="text" placeholder="notes.txt" style="width: 140px;" />
+              <input id="writeFileContent" type="text" placeholder="Content to write via fs.write..." style="flex: 1;" />
+              <button id="writeFileBtn" class="small" disabled>fs.write</button>
+            </div>
+            <div id="fileListBox" class="log-box" style="max-height: 280px;">
+              <div class="muted">Select an active sandbox to inspect its isolated <span class="mono">/workspace</span>.</div>
+            </div>
+          </div>
+
+          <div id="auditPanel" style="display: none;">
+            <div id="auditLogBox" class="log-box" style="max-height: 325px;">
+              <div class="muted">No audit entries yet.</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+
+    let selectedPreset = "self_healing_data_analysis";
+    let selectedSandboxId = null;
+    let activeEventSource = null;
+
+    function apiUrl(path) {
+      return $("apiBase").value.replace(/\/+$/, "") + path;
+    }
+
+    function escapeHtml(str) {
+      return String(str ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    // -----------------------------------------------------------------------
+    // Preset Selection
+    // -----------------------------------------------------------------------
+    document.querySelectorAll(".preset-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".preset-btn").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        selectedPreset = btn.dataset.preset;
+        $("customCodeBox").style.display = selectedPreset === "custom_python_task" ? "block" : "none";
+      });
+    });
+
+    // Quick REPL probes
+    document.querySelectorAll("[data-probe]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const probe = btn.dataset.probe;
+        $("execKind").value = "python";
+        if (probe === "env") {
+          $("replInput").value =
+            'import os\nprint("All env keys:", sorted(os.environ.keys()))\n' +
+            'print("Leaked CONTROL_PLANE secrets:", [k for k in os.environ if k.startswith("CONTROL_PLANE_")])';
+        } else if (probe === "net") {
+          $("replInput").value =
+            'import socket\nfrom pathlib import Path\n' +
+            'for name, hp in [("internet", ("1.1.1.1", 443)), ("imds", ("169.254.169.254", 80)), ("control_plane", ("127.0.0.1", 8000))]:\n' +
+            '    s = socket.socket(); s.settimeout(0.8)\n' +
+            '    try:\n        s.connect(hp); print(name, "-> REACHABLE")\n' +
+            '    except OSError as e:\n        print(name, "-> BLOCKED:", e)\n' +
+            '    finally:\n        s.close()\n' +
+            'try:\n    Path("/etc/test_escape").write_text("x")\n    print("/etc write -> WRITABLE")\n' +
+            'except OSError as e:\n    print("/etc write -> BLOCKED:", e)';
+        } else if (probe === "timeout") {
+          $("execTimeout").value = "2";
+          $("replInput").value =
+            'import time\nfor i in range(1, 100):\n    print(f"tick {i}...", flush=True)\n    time.sleep(0.4)';
+        }
+      });
+    });
+
+    // Right panel tabs
+    $("tabFilesBtn").addEventListener("click", () => {
+      $("tabFilesBtn").classList.add("active");
+      $("tabAuditBtn").classList.remove("active");
+      $("filesPanel").style.display = "block";
+      $("auditPanel").style.display = "none";
+      if (selectedSandboxId) loadWorkspaceFiles(selectedSandboxId);
+    });
+
+    $("tabAuditBtn").addEventListener("click", () => {
+      $("tabAuditBtn").classList.add("active");
+      $("tabFilesBtn").classList.remove("active");
+      $("filesPanel").style.display = "none";
+      $("auditPanel").style.display = "block";
+      loadAuditLog();
+    });
+
+    // -----------------------------------------------------------------------
+    // Health, Pool & Sandbox Directory Polling
+    // -----------------------------------------------------------------------
+    async function refreshHealthAndPool() {
+      try {
+        const res = await fetch(apiUrl("/health"));
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        const pool = data.pool;
+
+        const isHardened = data.isolation_level === "container_hardened";
+        const banner = $("isolationBanner");
+        if (isHardened) {
+          banner.className = "banner ok";
+          banner.innerHTML =
+            `<strong>Hardened Docker Sandbox Active:</strong> Ephemeral per-session containers (` +
+            `<span class="mono">${escapeHtml(data.docker_image)}</span>) with ` +
+            `<span class="mono">--network=none</span>, <span class="mono">--read-only</span> rootfs, ` +
+            `<span class="mono">--cap-drop=ALL</span>, non-root UID 1000, and hard memory/CPU/PIDs cgroups.`;
+        } else {
+          banner.className = "banner warn";
+          banner.innerHTML =
+            `<strong>Dev-Only Process Fallback Active (<code>local_process</code>):</strong> ` +
+            `Control Plane secret scrubbing, POSIX rlimits, timeouts, and Policy Engine are enforced, ` +
+            `but kernel/network namespaces are NOT active. Run <code>docker build -t sandbox-runtime:local sandbox/</code> ` +
+            `and restart with Docker running for full hardened container isolation.`;
+        }
+
+        $("statBackend").textContent = isHardened ? "Docker (Hardened)" : "Local Process (Dev)";
+        $("statImage").textContent = data.docker_image || "process_dev_only";
+        $("statWarm").textContent = `${pool.warm_ready} / ${pool.target_warm_size}`;
+        $("statClaims").textContent = `Warm claims: ${pool.warm_claims} · Cold: ${pool.cold_claims}`;
+        $("statLatency").textContent = `${pool.avg_warm_claim_ms} ms / ${pool.avg_cold_boot_ms} ms`;
+        $("statActive").textContent = `Active: ${pool.active_assigned} · Destroyed: ${pool.total_destroyed}`;
+        $("statSecret").textContent = data.control_plane_secret_fingerprints.CONTROL_PLANE_LLM_API_KEY;
+      } catch (err) {
+        $("isolationBanner").className = "banner warn";
+        $("isolationBanner").textContent = `Cannot reach Control Plane at ${apiUrl("")}: ${err.message}`;
+      }
+    }
+
+    async function refreshSandboxes() {
+      try {
+        const res = await fetch(apiUrl("/api/v1/sandboxes"));
+        if (!res.ok) return;
+        const list = await res.json();
+        const tbody = $("sandboxTableBody");
+
+        if (!list.length) {
+          tbody.innerHTML = `<tr><td colspan="7" class="muted">No sandboxes yet. Click "+ Claim Sandbox from Pool" or launch a task.</td></tr>`;
+          return;
+        }
+
+        tbody.innerHTML = list.map((sbx) => {
+          const isActive = sbx.state === "ASSIGNED" || sbx.state === "EXECUTING";
+          const stateClass =
+            sbx.state === "ASSIGNED" || sbx.state === "EXECUTING" ? "ok" :
+            sbx.state === "WARM_IDLE" ? "accent" :
+            sbx.state === "DESTROYED" ? "danger" : "warn";
+          const isSelected = sbx.sandbox_id === selectedSandboxId;
+          const flags = sbx.isolation_level === "container_hardened"
+            ? `net=${sbx.network_mode} · ro=${sbx.read_only_rootfs} · ${sbx.memory_mb}MB · ${sbx.cpus}cpu · ${sbx.pids_limit}pids`
+            : `dev_process · scrubbed_env · rlimits`;
+
+          return `
+            <tr style="${isSelected ? "background: rgba(56,189,248,0.10);" : ""}">
+              <td class="mono"><strong>${escapeHtml(sbx.sandbox_id)}</strong></td>
+              <td><span class="badge ${stateClass}">${escapeHtml(sbx.state)}</span></td>
+              <td class="mono">${escapeHtml(sbx.boot_mode)} (${sbx.provision_ms} ms)</td>
+              <td class="mono muted">${escapeHtml(flags)}</td>
+              <td class="mono">${sbx.exec_count}/${sbx.max_executions}</td>
+              <td class="mono">${escapeHtml(sbx.task_id || sbx.owner)}</td>
+              <td>
+                <div class="row">
+                  ${isActive ? `<button class="small" onclick="selectSandbox('${escapeHtml(sbx.sandbox_id)}')">${isSelected ? "Selected" : "Select"}</button>` : ""}
+                  ${isActive ? `<button class="small danger" onclick="destroySandboxById('${escapeHtml(sbx.sandbox_id)}')">Destroy</button>` : `<span class="muted mono">${escapeHtml(sbx.destroy_reason || "")}</span>`}
+                </div>
+              </td>
+            </tr>
+          `;
+        }).join("");
+
+        // Keep selection in sync
+        const activeIds = new Set(list.filter((s) => s.state === "ASSIGNED" || s.state === "EXECUTING").map((s) => s.sandbox_id));
+        if (selectedSandboxId && !activeIds.has(selectedSandboxId)) {
+          selectedSandboxId = null;
+          updateSelectedSandboxUi();
+        }
+      } catch (err) {
+        console.error(err);
+      }
+    }
+
+    function selectSandbox(id) {
+      selectedSandboxId = id;
+      updateSelectedSandboxUi();
+      refreshSandboxes();
+      loadWorkspaceFiles(id);
+    }
+    window.selectSandbox = selectSandbox;
+
+    function updateSelectedSandboxUi() {
+      const has = Boolean(selectedSandboxId);
+      $("selectedSbxLabel").textContent = has ? selectedSandboxId : "none selected";
+      $("execRunBtn").disabled = !has;
+      $("writeFileBtn").disabled = !has;
+      $("destroySelectedBtn").disabled = !has;
+    }
+
+    async function loadWorkspaceFiles(sandboxId) {
+      if (!sandboxId) return;
+      try {
+        const res = await fetch(apiUrl(`/api/v1/sandboxes/${sandboxId}/files`));
+        if (!res.ok) return;
+        const rpc = await res.json();
+        const files = (rpc.data && rpc.data.files) || [];
+        if (!files.length) {
+          $("fileListBox").innerHTML = `<div class="muted">Workspace <span class="mono">/workspace</span> is currently empty.</div>`;
+          return;
+        }
+        $("fileListBox").innerHTML = files.map((f) => `
+          <div class="event-item sbx">
+            <div class="row between">
+              <strong class="mono">${escapeHtml(f.path)}</strong>
+              <div class="row">
+                <span class="muted mono">${f.size_bytes} B</span>
+                <button class="small" onclick="readWorkspaceFile('${escapeHtml(sandboxId)}', '${escapeHtml(f.path)}')">fs.read</button>
+              </div>
+            </div>
+            <div id="file-preview-${escapeHtml(f.path.replace(/[^a-zA-Z0-9_-]/g, '_'))}"></div>
+          </div>
+        `).join("");
+      } catch (err) {
+        console.error(err);
+      }
+    }
+
+    async function readWorkspaceFile(sandboxId, filePath) {
+      const targetId = `file-preview-${filePath.replace(/[^a-zA-Z0-9_-]/g, "_")}`;
+      const el = document.getElementById(targetId);
+      try {
+        const res = await fetch(apiUrl(`/api/v1/sandboxes/${sandboxId}/file?path=${encodeURIComponent(filePath)}`));
+        const body = await res.json();
+        if (!res.ok) {
+          if (el) el.innerHTML = `<pre style="color:var(--danger);">${escapeHtml(JSON.stringify(body, null, 2))}</pre>`;
+          return;
+        }
+        if (el) el.innerHTML = `<pre>${escapeHtml(body.data.content)}</pre>`;
+      } catch (err) {
+        if (el) el.innerHTML = `<pre>${escapeHtml(err.message)}</pre>`;
+      }
+    }
+    window.readWorkspaceFile = readWorkspaceFile;
+
+    async function loadAuditLog() {
+      try {
+        const res = await fetch(apiUrl("/api/v1/audit?limit=40"));
+        if (!res.ok) return;
+        const entries = await res.json();
+        if (!entries.length) {
+          $("auditLogBox").innerHTML = `<div class="muted">No Control Plane audit records yet.</div>`;
+          return;
+        }
+        $("auditLogBox").innerHTML = entries.map((e) => {
+          const cls = e.decision === "DENY" ? "danger" : "ok";
+          return `
+            <div class="event-item ${cls}">
+              <div class="row between">
+                <div class="row">
+                  <span class="badge ${cls}">${escapeHtml(e.decision)}</span>
+                  <strong class="mono">${escapeHtml(e.method)}</strong>
+                  <span class="muted mono">${escapeHtml(e.sandbox_id)}</span>
+                </div>
+                <span class="muted mono">${e.duration_ms ? e.duration_ms + " ms" : ""} ${e.exit_code !== null && e.exit_code !== undefined ? "exit=" + e.exit_code : ""}</span>
+              </div>
+              <div class="muted" style="margin-top:0.25rem;">${escapeHtml(e.reason)} ${e.summary ? "· " + escapeHtml(e.summary) : ""}</div>
+            </div>
+          `;
+        }).join("");
+      } catch (err) {
+        console.error(err);
+      }
+    }
+
+    // -----------------------------------------------------------------------
+    // Autonomous Agent Task Execution + Live SSE Stream
+    // -----------------------------------------------------------------------
+    function appendTimelineEvent(ev) {
+      const box = $("sseTimeline");
+      const p = ev.payload || {};
+      let cls = "cp";
+      let title = ev.event_type;
+      let body = "";
+
+      if (ev.event_type === "task.started") {
+        cls = "cp";
+        title = `[Control Plane] Task Started (${p.preset})`;
+        body = `<div>${escapeHtml(p.prompt)}</div><div class="muted mono">Control Plane LLM Key Fingerprint: ${escapeHtml(p.control_plane_secret_fingerprint)}</div>`;
+      } else if (ev.event_type === "sandbox.claimed") {
+        cls = "sbx";
+        title = `[Sandbox Claimed] ${p.sandbox_id} via ${p.boot_mode} (${p.provision_ms} ms)`;
+        body = `<div class="muted mono">backend=${escapeHtml(p.backend)} · isolation=${escapeHtml(p.isolation_level)} · net=${escapeHtml(p.network_mode)} · ro_rootfs=${p.read_only_rootfs}</div>`;
+      } else if (ev.event_type === "agent.thought") {
+        cls = "cp";
+        title = `[Control Plane Agent] ${p.phase || "reasoning"}`;
+        body = `<div>${escapeHtml(p.message)}</div>`;
+      } else if (ev.event_type === "rpc.request") {
+        cls = "sbx";
+        title = `[RPC → Sandbox] ${p.method} — ${p.label || ""}`;
+        body = p.path ? `<div class="muted mono">path: ${escapeHtml(p.path)}</div>` : "";
+      } else if (ev.event_type === "rpc.response") {
+        cls = p.timed_out ? "warn" : (p.ok ? "ok" : "danger");
+        title = `[Sandbox → RPC] ${p.method} · exit=${p.exit_code} · ${p.duration_ms} ms${p.timed_out ? " · TIMED OUT" : ""}`;
+        if (p.stdout) body += `<pre><strong>stdout:</strong>\n${escapeHtml(p.stdout)}</pre>`;
+        if (p.stderr) body += `<pre style="color: var(--warn);"><strong>stderr:</strong>\n${escapeHtml(p.stderr)}</pre>`;
+        if (!p.stdout && !p.stderr && p.data && Object.keys(p.data).length) {
+          body += `<pre>${escapeHtml(JSON.stringify(p.data, null, 2))}</pre>`;
+        }
+      } else if (ev.event_type === "policy.denied") {
+        cls = "danger";
+        title = `[Control Plane Policy DENY] ${p.method} (${p.path})`;
+        body = `<div style="color: var(--danger);">${escapeHtml(p.reason)} (audit_id: <span class="mono">${escapeHtml(p.audit_id)}</span>)</div>`;
+      } else if (ev.event_type === "verification.failed") {
+        cls = "warn";
+        title = `[Evaluator] Attempt #${p.attempt} Failed (exit=${p.exit_code})`;
+        body = `<div>${escapeHtml(p.diagnosis)}</div>`;
+      } else if (ev.event_type === "verification.passed") {
+        cls = "ok";
+        title = `[Evaluator] Attempt #${p.attempt} Passed (${p.duration_ms} ms)`;
+      } else if (ev.event_type === "containment.enforced") {
+        cls = "warn";
+        title = `[Containment Enforced] timed_out=${p.timed_out} · exit=${p.exit_code} · ${p.duration_ms} ms`;
+        body = `<div class="muted">Captured ${p.partial_stdout_lines} partial output lines before SIGKILL. Control Plane remained responsive.</div>`;
+      } else if (ev.event_type === "artifact.harvested") {
+        cls = "ok";
+        title = `[Artifact Harvested] /workspace/${p.path} (${p.size_bytes} bytes)`;
+      } else if (ev.event_type === "sandbox.destroyed") {
+        cls = "danger";
+        title = `[Ephemeral Teardown] Destroyed ${p.sandbox_id} (${p.reason})`;
+      } else if (ev.event_type === "task.completed") {
+        cls = "ok";
+        title = `[Control Plane] Task Completed (attempts=${p.attempts})`;
+      } else if (ev.event_type === "task.failed") {
+        cls = "danger";
+        title = `[Control Plane] Task Failed`;
+        body = `<pre>${escapeHtml(p.error)}</pre>`;
+      }
+
+      const item = document.createElement("div");
+      item.className = `event-item ${cls}`;
+      item.innerHTML = `
+        <div class="row between">
+          <strong>#${ev.seq} ${escapeHtml(title)}</strong>
+          <span class="muted mono">${escapeHtml((ev.timestamp || "").slice(11, 23))}</span>
+        </div>
+        ${body}
+      `;
+      box.appendChild(item);
+      box.scrollTop = box.scrollHeight;
+    }
+
+    async function renderTaskArtifacts(taskId) {
+      const res = await fetch(apiUrl(`/api/v1/tasks/${taskId}`));
+      if (!res.ok) return;
+      const snap = await res.json();
+      $("taskMetaBadge").textContent = `${snap.sandbox_id || "—"} · ${snap.sandbox_boot_mode || "—"} (${snap.sandbox_provision_ms ?? 0} ms)`;
+
+      let html = `
+        <div class="event-item ok">
+          <strong>Task Summary (${escapeHtml(snap.status)})</strong>
+          <pre>${escapeHtml(JSON.stringify(snap.summary, null, 2))}</pre>
+        </div>
+      `;
+      for (const art of snap.artifacts || []) {
+        html += `
+          <div class="event-item sbx">
+            <div class="row between">
+              <strong class="mono">/workspace/${escapeHtml(art.path)}</strong>
+              <span class="muted mono">${art.size_bytes} B</span>
+            </div>
+            <pre>${escapeHtml(art.content)}</pre>
+          </div>
+        `;
+      }
+      $("artifactsBox").innerHTML = html;
+
+      if (snap.keep_sandbox_alive && snap.sandbox_id && !snap.sandbox_destroyed) {
+        selectedSandboxId = snap.sandbox_id;
+        updateSelectedSandboxUi();
+        loadWorkspaceFiles(snap.sandbox_id);
+      }
+    }
+
+    $("runTaskBtn").addEventListener("click", async () => {
+      if (activeEventSource) {
+        activeEventSource.close();
+        activeEventSource = null;
+      }
+      $("sseTimeline").innerHTML = "";
+      $("artifactsBox").innerHTML = `<div class="muted">Running task inside isolated sandbox...</div>`;
+      $("taskStatusBadge").className = "badge accent";
+      $("taskStatusBadge").textContent = "RUNNING";
+
+      const payload = {
+        preset: selectedPreset,
+        keep_sandbox_alive: $("keepAliveChk").checked,
+        custom_code: selectedPreset === "custom_python_task" ? $("customCodeInput").value : null,
+      };
+
+      try {
+        const res = await fetch(apiUrl("/api/v1/tasks"), {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const created = await res.json();
+
+        const es = new EventSource(apiUrl(`/api/v1/tasks/${created.task_id}/stream`));
+        activeEventSource = es;
+
+        const eventTypes = [
+          "task.started", "sandbox.claimed", "agent.thought",
+          "rpc.request", "rpc.response", "policy.denied",
+          "verification.failed", "verification.passed", "containment.enforced",
+          "artifact.harvested", "sandbox.destroyed", "task.completed", "task.failed",
+        ];
+
+        eventTypes.forEach((etype) => {
+          es.addEventListener(etype, async (msg) => {
+            const ev = JSON.parse(msg.data);
+            appendTimelineEvent(ev);
+            if (etype === "sandbox.claimed" || etype === "sandbox.destroyed") {
+              refreshHealthAndPool();
+              refreshSandboxes();
+            }
+            if (etype === "task.completed" || etype === "task.failed") {
+              $("taskStatusBadge").className = etype === "task.completed" ? "badge ok" : "badge danger";
+              $("taskStatusBadge").textContent = etype === "task.completed" ? "COMPLETED" : "FAILED";
+              await renderTaskArtifacts(created.task_id);
+              refreshHealthAndPool();
+              refreshSandboxes();
+              loadAuditLog();
+            }
+          });
+        });
+
+        es.onerror = () => {
+          es.close();
+          if (activeEventSource === es) activeEventSource = null;
+        };
+      } catch (err) {
+        $("taskStatusBadge").className = "badge danger";
+        $("taskStatusBadge").textContent = "ERROR";
+        $("sseTimeline").innerHTML = `<div class="event-item danger">${escapeHtml(err.message)}</div>`;
+      }
+    });
+
+    // -----------------------------------------------------------------------
+    // Direct Sandbox Actions
+    // -----------------------------------------------------------------------
+    $("claimSandboxBtn").addEventListener("click", async () => {
+      try {
+        const res = await fetch(apiUrl("/api/v1/sandboxes"), {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ owner: "operator-ui" }),
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const sbx = await res.json();
+        selectedSandboxId = sbx.sandbox_id;
+        updateSelectedSandboxUi();
+        await Promise.all([refreshHealthAndPool(), refreshSandboxes(), loadWorkspaceFiles(sbx.sandbox_id)]);
+      } catch (err) {
+        alert("Failed to claim sandbox: " + err.message);
+      }
+    });
+
+    async function destroySandboxById(id) {
+      try {
+        await fetch(apiUrl(`/api/v1/sandboxes/${id}/destroy`), { method: "POST" });
+        if (selectedSandboxId === id) {
+          selectedSandboxId = null;
+          updateSelectedSandboxUi();
+        }
+        await Promise.all([refreshHealthAndPool(), refreshSandboxes()]);
+      } catch (err) {
+        alert("Destroy failed: " + err.message);
+      }
+    }
+    window.destroySandboxById = destroySandboxById;
+
+    $("destroySelectedBtn").addEventListener("click", () => {
+      if (selectedSandboxId) destroySandboxById(selectedSandboxId);
+    });
+
+    $("execRunBtn").addEventListener("click", async () => {
+      if (!selectedSandboxId) return;
+      $("execRunBtn").disabled = true;
+      $("replOutput").innerHTML = `<pre class="muted">Executing inside ${escapeHtml(selectedSandboxId)}...</pre>`;
+      try {
+        const res = await fetch(apiUrl(`/api/v1/sandboxes/${selectedSandboxId}/exec`), {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            kind: $("execKind").value,
+            code: $("replInput").value,
+            timeout_seconds: parseFloat($("execTimeout").value || "5"),
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          $("replOutput").innerHTML = `<pre style="color:var(--danger);">${escapeHtml(JSON.stringify(data, null, 2))}</pre>`;
+        } else {
+          const color = data.timed_out ? "var(--warn)" : (data.ok ? "var(--ok)" : "var(--danger)");
+          $("replOutput").innerHTML =
+            `<div class="row between muted mono" style="margin-bottom:0.25rem;">` +
+            `<span style="color:${color};">exit=${data.exit_code} · ok=${data.ok} · timed_out=${data.timed_out}</span>` +
+            `<span>${data.duration_ms} ms · rpc=${escapeHtml(data.rpc_id)}</span></div>` +
+            (data.stdout ? `<pre><strong>stdout:</strong>\n${escapeHtml(data.stdout)}</pre>` : "") +
+            (data.stderr ? `<pre style="color:var(--warn);"><strong>stderr:</strong>\n${escapeHtml(data.stderr)}</pre>` : "");
+        }
+        await Promise.all([refreshSandboxes(), loadWorkspaceFiles(selectedSandboxId), loadAuditLog()]);
+      } catch (err) {
+        $("replOutput").innerHTML = `<pre style="color:var(--danger);">${escapeHtml(err.message)}</pre>`;
+      } finally {
+        $("execRunBtn").disabled = !selectedSandboxId;
+      }
+    });
+
+    $("probeTraversalBtn").addEventListener("click", async () => {
+      if (!selectedSandboxId) {
+        alert("Claim or select an active sandbox first.");
+        return;
+      }
+      const res = await fetch(apiUrl(`/api/v1/sandboxes/${selectedSandboxId}/file?path=${encodeURIComponent("../../etc/passwd")}`));
+      const data = await res.json();
+      $("replOutput").innerHTML =
+        `<div class="badge danger" style="margin-bottom:0.35rem;">HTTP ${res.status} — Control Plane Policy Engine Blocked Path Traversal</div>` +
+        `<pre style="color:var(--danger);">${escapeHtml(JSON.stringify(data, null, 2))}</pre>`;
+      loadAuditLog();
+    });
+
+    $("writeFileBtn").addEventListener("click", async () => {
+      if (!selectedSandboxId) return;
+      const path = $("writeFilePath").value.trim();
+      const content = $("writeFileContent").value;
+      if (!path) return;
+      const res = await fetch(apiUrl(`/api/v1/sandboxes/${selectedSandboxId}/files`), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ path, content }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        $("replOutput").innerHTML = `<pre style="color:var(--danger);">${escapeHtml(JSON.stringify(data, null, 2))}</pre>`;
+      } else {
+        $("writeFilePath").value = "";
+        $("writeFileContent").value = "";
+      }
+      await Promise.all([loadWorkspaceFiles(selectedSandboxId), loadAuditLog()]);
+    });
+
+    $("refreshAllBtn").addEventListener("click", () => {
+      refreshHealthAndPool();
+      refreshSandboxes();
+      loadAuditLog();
+      if (selectedSandboxId) loadWorkspaceFiles(selectedSandboxId);
+    });
+
+    $("refreshRightPanelBtn").addEventListener("click", () => {
+      if ($("filesPanel").style.display !== "none" && selectedSandboxId) {
+        loadWorkspaceFiles(selectedSandboxId);
+      } else {
+        loadAuditLog();
+      }
+    });
+
+    // Initial load & periodic pool refresh
+    refreshHealthAndPool();
+    refreshSandboxes();
+    loadAuditLog();
+    setInterval(() => {
+      refreshHealthAndPool();
+      refreshSandboxes();
+    }, 5000);
+  </script>
+</body>
+</html>

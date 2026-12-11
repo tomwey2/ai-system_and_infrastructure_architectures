@@ -47,7 +47,7 @@ Keeping these two layers independent allows you to evolve agent logic without re
 | 03 | [**Durable Execution (Temporal / Restate)**](./03_durable_execution/README.md) | Minutes to weeks | REST + SSE / Polling | Deterministic replay, long-lived wait states, strict fault tolerance | Business processes with HITL approvals, mission-critical pipelines | Docs & Reference Code |
 | 04 | [**Stateful Actors**](./04_stateful_actors/README.md) | Real-time / persistent | WebSocket / WebRTC | Ultra-low latency, bidirectional interaction | Voice agents, live collaboration, gaming NPCs | Docs & Reference Code |
 | 05 | [**Event Mesh / Blackboard**](./05_event_mesh_blackboard/README.md) | Asynchronous / Batch | Webhooks / Polling | Maximum decoupling of many independent agents | Background automation, multi-team enterprise systems | Docs & Reference Code |
-| 06 | [**Control Plane + MicroVM Sandbox**](./06_control_plane_plus_sandbox/README.md) | Seconds to hours | REST + SSE / WebSocket | Secure execution of untrusted code & GUI actions | Autonomous coding agents, data analysis with a Python sandbox | Overview (WIP) |
+| 06 | [**Control Plane + MicroVM Sandbox**](./06_control_plane_plus_sandbox/README.md) | Seconds to hours | REST + SSE / WebSocket | Secure execution of untrusted code & GUI actions | Autonomous coding agents, data analysis with a Python sandbox | Docs & Reference Code |
 
 ---
 

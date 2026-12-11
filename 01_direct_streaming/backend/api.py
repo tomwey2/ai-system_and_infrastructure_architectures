@@ -1,4 +1,4 @@
-# api.py
+# backend/api.py
 import asyncio
 import json
 import logging
@@ -9,16 +9,18 @@ from contextlib import asynccontextmanager
 
 import httpx
 from fastapi import FastAPI, HTTPException, Request, status
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 
-from provider import (
+from .provider import (
     LLMProvider,
     MockLLMProvider,
     OpenAICompatibleProvider,
     UpstreamProviderError,
     retrieve_context,
 )
-from schemas import (
+from .schemas import (
+    CORS_ORIGINS,
     DISCONNECT_POLL_SECONDS,
     LLM_API_KEY,
     LLM_BASE_URL,
@@ -72,6 +74,15 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="Direct Streaming BFF / API Proxy", lifespan=lifespan)
+
+# Allow the independently hosted static frontend (e.g., localhost:3000 or a CDN origin) to call the API.
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=CORS_ORIGINS,
+    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_headers=["Content-Type", "Authorization"],
+    expose_headers=["X-Request-ID"],
+)
 
 
 def format_sse(event_type: EventType, payload: dict) -> str:

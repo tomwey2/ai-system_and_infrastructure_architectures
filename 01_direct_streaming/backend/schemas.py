@@ -1,4 +1,4 @@
-# schemas.py
+# backend/schemas.py
 import os
 from enum import StrEnum
 from typing import Literal
@@ -11,6 +11,13 @@ TTFT_TIMEOUT_SECONDS = float(os.getenv("TTFT_TIMEOUT_SECONDS", "15.0"))
 STREAM_TIMEOUT_SECONDS = float(os.getenv("STREAM_TIMEOUT_SECONDS", "30.0"))
 SSE_KEEPALIVE_SECONDS = float(os.getenv("SSE_KEEPALIVE_SECONDS", "10.0"))
 DISCONNECT_POLL_SECONDS = 0.5
+
+# Allowed origins for the standalone static frontend (dev default: local http.server on port 3000)
+CORS_ORIGINS = [
+    origin.strip()
+    for origin in os.getenv("CORS_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000").split(",")
+    if origin.strip()
+]
 
 # --- Optional Real Upstream Provider Configuration (OpenAI-compatible) ---
 LLM_API_KEY = os.getenv("LLM_API_KEY", "").strip()

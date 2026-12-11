@@ -32,20 +32,31 @@ The reference implementation in this directory demonstrates the complete BFF str
 
 ### Code Structure
 
-| File | Responsibility | Key Mechanisms Shown |
-| --- | --- | --- |
-| [`schemas.py`](./schemas.py) | Config & API contracts | Runtime guardrails (`MAX_CONCURRENT_STREAMS`, TTFT/stream timeouts), `EventType` enum, Pydantic schemas |
-| [`provider.py`](./provider.py) | Upstream LLM & RAG adapter | `MockLLMProvider` (with early-abort logging), pooled `OpenAICompatibleProvider` (`httpx.AsyncClient.stream`), fast RAG helper |
-| [`api.py`](./api.py) | FastAPI BFF streaming proxy | Admission control (`503`), `POST` → SSE 1:1 relay, non-cancelling keepalive loop, client-disconnect upstream abort (`aclose`), typed mid-stream error frames |
+The repository layout mirrors the system topology by keeping the stateless FastAPI **BFF (`backend/`)** strictly separated from the static browser **client (`frontend/`)**:
+
+| File | Component | Responsibility | Key Mechanisms Shown |
+| --- | --- | --- | --- |
+| [`backend/__init__.py`](./backend/__init__.py) | Backend (BFF) | ASGI package entrypoint | Re-exports the FastAPI `app` (`uvicorn backend:app`) |
+| [`backend/schemas.py`](./backend/schemas.py) | Backend (BFF) | Config & API contracts | Guardrails (`MAX_CONCURRENT_STREAMS`, TTFT/stream timeouts, `CORS_ORIGINS`), `EventType` enum, Pydantic schemas |
+| [`backend/provider.py`](./backend/provider.py) | Backend (BFF) | Upstream LLM & RAG adapter | `MockLLMProvider` (with early-abort logging), pooled `OpenAICompatibleProvider` (`httpx.AsyncClient.stream`), fast RAG helper |
+| [`backend/api.py`](./backend/api.py) | Backend (BFF) | Pure REST/SSE streaming proxy | Scoped CORS, admission control (`503`), `POST` → SSE 1:1 relay, non-cancelling keepalive loop, disconnect upstream abort (`aclose`), typed mid-stream errors |
+| [`frontend/index.html`](./frontend/index.html) | Frontend (Client) | Standalone static browser UI | Zero-build HTML/JS client using `POST` + `fetch()` `ReadableStream`, `AbortController` (*Stop* button), RAG toggle, live TTFT telemetry |
 
 ### Run Locally
 
 Requires **Python 3.12+** and [`uv`](https://docs.astral.sh/uv/) (no Docker or external services needed). Run from inside `01_direct_streaming/`:
 
 ```bash
-# Start the BFF with the built-in simulated LLM provider (no API key required)
-uv run uvicorn api:app --reload --port 8000
+# Terminal 1: Start the FastAPI BFF with the built-in simulated LLM provider (no API key required)
+uv run uvicorn backend:app --reload --port 8000
+
+# Terminal 2 (Optional): Serve the standalone static frontend on port 3000
+python3 -m http.server 3000 --directory frontend
 ```
+
+Then open **`http://localhost:3000`** in your browser to interact with live streaming, the RAG toggle, and the **Stop** button (`AbortController`), or test the API directly with `curl` below.
+
+*(In production, the static frontend is served from object storage / CDN or behind the same reverse proxy/Nginx that routes `/api/*` to the FastAPI BFF; locally, `CORSMiddleware` allows `http://localhost:3000`.)*
 
 *(Optional)* Point the same BFF at any live OpenAI-compatible endpoint (OpenAI, LiteLLM, vLLM, Ollama):
 
@@ -53,10 +64,10 @@ uv run uvicorn api:app --reload --port 8000
 LLM_API_KEY="sk-..." \
 LLM_BASE_URL="https://api.openai.com/v1" \
 LLM_MODEL="gpt-4o-mini" \
-uv run uvicorn api:app --port 8000
+uv run uvicorn backend:app --port 8000
 ```
 
-### Try the Core Capabilities
+### Try the Core Capabilities (CLI / `curl`)
 
 **1. Stream a chat completion directly (1:1 SSE relay):**
 
@@ -76,7 +87,7 @@ curl -N -X POST http://localhost:8000/api/v1/chat/stream \
 
 **3. Observe immediate upstream abort on client disconnect (cost protection):**
 
-Cut the client connection after 1 second and inspect the BFF terminal logs—you will see the BFF detect the disconnect and immediately close the upstream generator before the remaining tokens are produced:
+Cut the client connection after 1 second (or click **Stop** in the browser UI) and inspect the BFF terminal logs—you will see the BFF detect the disconnect and immediately close the upstream generator before the remaining tokens are produced:
 
 ```bash
 curl -N --max-time 1.0 -X POST http://localhost:8000/api/v1/chat/stream \
@@ -91,10 +102,10 @@ curl -N --max-time 1.0 -X POST http://localhost:8000/api/v1/chat/stream \
 curl -s http://localhost:8000/health | jq
 
 # Trigger a typed mid-stream timeout error by restarting with a 1-second cap:
-STREAM_TIMEOUT_SECONDS=1.0 uv run uvicorn api:app --port 8000
+STREAM_TIMEOUT_SECONDS=1.0 uv run uvicorn backend:app --port 8000
 
 # Trigger HTTP 503 load shedding by capping concurrent streams to 1 and running two curls in parallel:
-MAX_CONCURRENT_STREAMS=1 uv run uvicorn api:app --port 8000
+MAX_CONCURRENT_STREAMS=1 uv run uvicorn backend:app --port 8000
 ```
 
 ---

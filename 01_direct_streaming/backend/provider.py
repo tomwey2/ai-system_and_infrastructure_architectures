@@ -1,4 +1,4 @@
-# provider.py
+# backend/provider.py
 import asyncio
 import json
 import logging
@@ -48,11 +48,7 @@ class MockLLMProvider:
 
         response_text = (
             f"Direct BFF answer for '{user_prompt[:45]}': "
-            + (
-                "Grounded in retrieved context snippets, "
-                if has_rag
-                else ""
-            )
+            + ("Grounded in retrieved context snippets, " if has_rag else "")
             + "synchronous direct streaming relays LLM tokens 1:1 over a single HTTP "
             "connection with minimal Time-To-First-Token and zero broker overhead. "
             "If the client disconnects mid-response, the BFF immediately aborts this "

@@ -21,7 +21,7 @@ When designing LLM and agentic systems, it pays to strictly separate two orthogo
 ```mermaid
 flowchart TB
     subgraph Control["Control Flow Architecture (Agent Logic)"]
-        CF["Reasoning · Planning · Tool Use · Memory · Guardrails<br/>(e.g., ReAct, Plan-and-Execute, State Graphs, Multi-Agent)"]
+        CF["Reasoning · Planning · Tool Use · Memory · Guardrails<br/>(DAG · State Machines · Evaluator-Optimizer · Orchestrator-Worker · ReAct)"]
     end
 
     subgraph Infra["System & Infrastructure Architecture (This Repository)"]
@@ -31,14 +31,14 @@ flowchart TB
     Control <-- "Freely combinable" --> Infra
 ```
 
-- **Control Flow Architecture** defines *how* an agent thinks, plans, calls tools, and evaluates outputs.
-- **System and Infrastructure Architecture** defines *how* work is accepted, queued, executed, streamed, resumed, scaled, and isolated across processes and machines.
+- [**Control Flow Architecture**](#control-flow-architectures) defines *how* an agent thinks, plans, calls tools, and evaluates outputs.
+- [**System and Infrastructure Architecture**](#system--infrastructure-architecture-catalog) defines *how* work is accepted, queued, executed, streamed, resumed, scaled, and isolated across processes and machines.
 
 Keeping these two layers independent allows you to evolve agent logic without rewriting your transport and resilience layer—and vice versa.
 
 ---
 
-## Architecture Catalog
+## System & Infrastructure Architecture Catalog
 
 | # | Architecture | Typical Runtime | Client Protocol | Core Strength | Typical Use Case | Status |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -71,6 +71,20 @@ flowchart TD
 ```
 
 > **Note:** Patterns are often combined in practice. For example, an autonomous coding agent may pair **Control Plane + MicroVM Sandbox (06)** for isolated code execution with **Redis Streams + SSE (02)** or **Durable Execution (03)** for client streaming and workflow orchestration.
+
+---
+
+## Control Flow Architectures
+
+While this repository focuses on the **system and infrastructure layer**, every workflow running inside a worker, actor, or durable engine also implements a **control flow pattern** for the agent's internal logic. Ordered along the spectrum from deterministic control to open-ended autonomy, five foundational patterns cover most real-world agent systems:
+
+1. **Deterministic Pipeline & Routing (DAG):** A fixed sequence of defined steps (e.g., Classification → Retrieval → Generation → Format Validation). A lightweight model or classifier routes requests to specialized paths. Maximally testable, low latency, and predictable in cost.
+2. **Cyclic State Machine (Graph-Based):** Explicitly modeled nodes, a typed state schema, and conditional back-edges (e.g., for targeted retries, validation loops, or explicit Human-in-the-Loop breakpoints). Combines the flexibility of LLMs with hard guardrails and strict termination criteria.
+3. **Evaluator-Optimizer (Reflection / Verification Loop):** A generator step produces an output (code, SQL, analysis); a separate verification step—ideally deterministic (compiler, unit tests, schema validator) or LLM-as-a-Judge—evaluates the result and feeds concrete feedback back until acceptance criteria are met or the retry budget is exhausted.
+4. **Orchestrator-Worker / Supervisor (Hierarchical Multi-Agent System):** A planner LLM dynamically decomposes a complex task into subtasks, delegates them (often in parallel) to specialized sub-agents with tightly scoped toolsets and context windows, and synthesizes the individual results at the end.
+5. **Open ReAct / Tool-Use Loop:** A single agent iteratively decides on its own in a *Thought → Action → Observation* loop which tool (e.g., via MCP) to invoke next until it considers the task solved. High adaptability for unstructured problems, but prone to infinite loops, context drift, and unpredictable token costs.
+
+Because the two layers are orthogonal, any of these control flow patterns can be hosted on any of the infrastructure architectures above—for instance, running an **Evaluator-Optimizer** coding loop inside a **Control Plane + MicroVM Sandbox**, or a **Cyclic State Machine** with Human-in-the-Loop approvals on top of **Durable Execution**.
 
 ---
 

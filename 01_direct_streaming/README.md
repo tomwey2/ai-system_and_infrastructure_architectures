@@ -17,7 +17,7 @@ The **Direct Streaming (Backend-for-Frontend / API Proxy)** pattern solves this 
 flowchart LR
     Frontend["Frontend"] -- "POST /chat/stream" --> Backend["Backend (BFF)"]
     Backend -- "SSE Stream" --> Frontend
-    Backend -- "POST /chat/completions" --> Provider["External LLM Provider"]
+    Backend -- "POST /chat/completions" --> Provider["LLM Provider"]
     Provider -- "Token Chunks" --> Backend
 ```
 

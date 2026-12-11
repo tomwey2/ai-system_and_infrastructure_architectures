@@ -1,12 +1,107 @@
-# System and Infrastructure Architectures
+# AI System and Infrastructure Architectures
 
-When building LLM and AI agent systems, it pays to strictly separate two independent architectural layers: the **System and Infrastructure Architecture** (transport, state management, scaling, isolation—including decoupling short-lived HTTP requests from long-running, stateful AI workflows) and the **Control Flow Architecture** (how the agent internally reasons, plans, and orchestrates tools). Both layers can be freely combined.
+[![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](./LICENSE)
 
-| Architecture | Typical Runtime | Client Protocol | Core Strength | Typical Use Case |
-| --- | --- | --- | --- | --- |
-| [**Direct Streaming (BFF)**](./01_direct_streaming/README.md) | Seconds | HTTP / SSE | Minimal complexity & latency | Chat assistants, simple RAG |
-| [**Redis Streams + SSE**](./02_redis_streams_plus_sse/README.md) | Seconds to minutes | REST + Resumable SSE | Stateless backend, seamless reconnects, low infra overhead | Multi-step web agents, structured analysis workflows |
-| [**Durable Execution (Temporal / Restate)**](./03_durable_execution/README.md) | Minutes to weeks | REST + SSE / Polling | Deterministic replay, long-lived wait states, strict fault tolerance | Business processes with HITL approvals, mission-critical pipelines |
-| [**Stateful Actors**](./04_stateful_actors/README.md) | Real-time / persistent | WebSocket / WebRTC | Ultra-low latency, bidirectional interaction | Voice agents, live collaboration, gaming NPCs |
-| [**Event Mesh / Blackboard**](./05_event_mesh_blackboard/README.md) | Asynchronous / Batch | Webhooks / Polling | Maximum decoupling of many independent agents | Background automation, multi-team enterprise systems |
-| [**Control Plane + MicroVM Sandbox**](./06_control_plane_plus_sandbox/README.md) | Seconds to hours | REST + SSE / WebSocket | Secure execution of untrusted code & GUI actions | Autonomous coding agents, data analysis with a Python sandbox |
+A practical guide and reference repository for **system and infrastructure architectures** powering production LLM systems and AI agents—with a particular focus on **strictly decoupling short-lived HTTP requests from long-running, stateful AI workflows**.
+
+---
+
+## Purpose & Scope
+
+Most discussions around AI agents focus on prompts, models, and reasoning loops. Yet in production, reliability usually breaks down at the **infrastructure boundary**: proxy timeouts, dropped connections, lost intermediate progress, unscalable stateful backends, missing backpressure, or unsafe execution of model-generated code.
+
+This repository addresses that gap by documenting **six core system and infrastructure patterns**, each pairing:
+1. A focused, easy-to-follow architectural description (with Mermaid system and sequence diagrams, trade-offs, and production pitfalls).
+2. A minimal, runnable reference implementation demonstrating the pattern end-to-end.
+
+### The Two-Layer Separation Principle
+
+When designing LLM and agentic systems, it pays to strictly separate two orthogonal architectural layers:
+
+```mermaid
+flowchart TB
+    subgraph Control["Control Flow Architecture (Agent Logic)"]
+        CF["Reasoning · Planning · Tool Use · Memory · Guardrails<br/>(e.g., ReAct, Plan-and-Execute, State Graphs, Multi-Agent)"]
+    end
+
+    subgraph Infra["System & Infrastructure Architecture (This Repository)"]
+        SI["Transport · State Persistence · Queueing · Replay · Scaling · Isolation<br/>(Decoupling short-lived HTTP requests from long-running workflows)"]
+    end
+
+    Control <-- "Freely combinable" --> Infra
+```
+
+- **Control Flow Architecture** defines *how* an agent thinks, plans, calls tools, and evaluates outputs.
+- **System and Infrastructure Architecture** defines *how* work is accepted, queued, executed, streamed, resumed, scaled, and isolated across processes and machines.
+
+Keeping these two layers independent allows you to evolve agent logic without rewriting your transport and resilience layer—and vice versa.
+
+---
+
+## Architecture Catalog
+
+| # | Architecture | Typical Runtime | Client Protocol | Core Strength | Typical Use Case | Status |
+| --- | --- | --- | --- | --- | --- | --- |
+| 01 | [**Direct Streaming (BFF)**](./01_direct_streaming/README.md) | Seconds | HTTP / SSE | Minimal complexity & latency | Chat assistants, simple RAG | Overview (WIP) |
+| 02 | [**Redis Streams + SSE**](./02_redis_streams_plus_sse/README.md) | Seconds to minutes | REST + Resumable SSE | Stateless backend, seamless reconnects, low infra overhead | Multi-step web agents, structured analysis workflows | Docs & Reference Code |
+| 03 | [**Durable Execution (Temporal / Restate)**](./03_durable_execution/README.md) | Minutes to weeks | REST + SSE / Polling | Deterministic replay, long-lived wait states, strict fault tolerance | Business processes with HITL approvals, mission-critical pipelines | Overview (WIP) |
+| 04 | [**Stateful Actors**](./04_stateful_actors/README.md) | Real-time / persistent | WebSocket / WebRTC | Ultra-low latency, bidirectional interaction | Voice agents, live collaboration, gaming NPCs | Overview (WIP) |
+| 05 | [**Event Mesh / Blackboard**](./05_event_mesh_blackboard/README.md) | Asynchronous / Batch | Webhooks / Polling | Maximum decoupling of many independent agents | Background automation, multi-team enterprise systems | Overview (WIP) |
+| 06 | [**Control Plane + MicroVM Sandbox**](./06_control_plane_plus_sandbox/README.md) | Seconds to hours | REST + SSE / WebSocket | Secure execution of untrusted code & GUI actions | Autonomous coding agents, data analysis with a Python sandbox | Overview (WIP) |
+
+---
+
+## Choosing the Right Architecture
+
+Use the decision flow below as a starting point when selecting an infrastructure pattern for a new AI workload:
+
+```mermaid
+flowchart TD
+    Start(["New LLM / Agent Workload"]) --> Untrusted{"Executes untrusted code,<br/>shell, or browser?"}
+    Untrusted -- "Yes" --> P06["06 · Control Plane + MicroVM Sandbox<br/>(combinable with 02/03/04)"]
+    Untrusted -- "No" --> Realtime{"Needs bidirectional<br/>sub-second real-time?"}
+    Realtime -- "Yes" --> P04["04 · Stateful Actors"]
+    Realtime -- "No" --> Simple{"Single-step LLM call<br/>< 30s, reconnect not critical?"}
+    Simple -- "Yes" --> P01["01 · Direct Streaming (BFF)"]
+    Simple -- "No" --> MultiAgent{"Many loosely coupled<br/>background agents?"}
+    MultiAgent -- "Yes" --> P05["05 · Event Mesh / Blackboard"]
+    MultiAgent -- "No" --> Durable{"Multi-hour/day waits (HITL)<br/>or strict durability?"}
+    Durable -- "Yes" --> P03["03 · Durable Execution"]
+    Durable -- "No" --> P02["02 · Redis Streams + SSE"]
+```
+
+> **Note:** Patterns are often combined in practice. For example, an autonomous coding agent may pair **Control Plane + MicroVM Sandbox (06)** for isolated code execution with **Redis Streams + SSE (02)** or **Durable Execution (03)** for client streaming and workflow orchestration.
+
+---
+
+## Repository Structure
+
+```text
+.
+├── 01_direct_streaming/           # Synchronous BFF / API proxy streaming
+├── 02_redis_streams_plus_sse/     # Stateless API + Redis Streams + resumable SSE
+├── 03_durable_execution/          # Durable workflow engines (Temporal / Restate / DBOS)
+├── 04_stateful_actors/            # In-memory addressable actors + WebSocket / WebRTC
+├── 05_event_mesh_blackboard/      # Decentralized multi-agent event mesh & shared state
+├── 06_control_plane_plus_sandbox/ # Isolated execution sandboxes (MicroVMs / containers)
+├── LICENSE
+└── README.md
+```
+
+Each architecture directory is self-contained with its own `README.md`, Mermaid diagrams, and local setup instructions.
+
+---
+
+## Getting Started
+
+Reference implementations are designed to stay lightweight and easy to run locally—typically using:
+- **Python 3.12+** managed with [`uv`](https://docs.astral.sh/uv/)
+- **Docker** for infrastructure components (e.g., Redis, Temporal, NATS, or sandboxes)
+
+To try the first complete reference implementation right away, start with [**02 · Redis Streams + SSE**](./02_redis_streams_plus_sse/README.md).
+
+---
+
+## License
+
+This project is licensed under the [Apache License 2.0](./LICENSE).

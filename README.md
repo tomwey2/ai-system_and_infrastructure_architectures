@@ -18,21 +18,8 @@ This repository addresses that gap by documenting **six core system and infrastr
 
 When designing LLM and agentic systems, it pays to strictly separate two orthogonal architectural layers:
 
-```mermaid
-flowchart TB
-    subgraph Control["Control Flow Architecture (Agent Logic)"]
-        CF["Reasoning · Planning · Tool Use · Memory · Guardrails<br/>(DAG · State Machines · Evaluator-Optimizer · Orchestrator-Worker · ReAct)"]
-    end
-
-    subgraph Infra["System & Infrastructure Architecture (This Repository)"]
-        SI["Transport · State Persistence · Queueing · Replay · Scaling · Isolation<br/>(Decoupling short-lived HTTP requests from long-running workflows)"]
-    end
-
-    Control <-- "Freely combinable" --> Infra
-```
-
-- [**Control Flow Architecture**](#control-flow-architectures) defines *how* an agent thinks, plans, calls tools, and evaluates outputs.
-- [**System and Infrastructure Architecture**](#system--infrastructure-architecture-catalog) defines *how* work is accepted, queued, executed, streamed, resumed, scaled, and isolated across processes and machines.
+- [**Control Flow Architecture**](#control-flow-architectures) defines *how* an agent reasons, plans, invokes tools, manages memory, and enforces guardrails. Depending on the balance between determinism and autonomy a workload requires, this spans patterns from **Deterministic Pipelines (DAGs)** and **Cyclic State Machines** to **Evaluator-Optimizer** loops, hierarchical **Orchestrator-Worker** setups, and open **ReAct** tool-use loops.
+- [**System and Infrastructure Architecture**](#system--infrastructure-architecture-catalog) *(the focus of this repository)* defines *how* work is accepted, queued, executed, streamed, resumed, scaled, and isolated across processes and machines. Its central design challenge is **decoupling short-lived HTTP requests from long-running, stateful AI workflows**, ensuring that network drops, proxy timeouts, or service restarts never lose progress or stall clients.
 
 Keeping these two layers independent allows you to evolve agent logic without rewriting your transport and resilience layer—and vice versa.
 

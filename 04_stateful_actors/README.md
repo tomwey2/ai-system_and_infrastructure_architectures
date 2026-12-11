@@ -16,6 +16,13 @@ The **Stateful Actor (Virtual Actor / Edge Session)** pattern—exemplified by *
 - **Zero-broker-hop full-duplex transport:** Clients hold persistent **WebSocket** (or **WebRTC**) connections directly to the owning actor, delivering single-digit-millisecond round-trips, instant cancellation, and live multi-client fan-out straight from RAM.
 - **Co-located persistence & idle passivation (hibernation):** State is checkpointed to co-located local durable storage (e.g., embedded **SQLite WAL**). Once all peers disconnect and an idle TTL expires, the runtime **passivates** (evicts) the actor from RAM—and transparently **rehydrates** it from disk on the next reconnect.
 
+```mermaid
+flowchart LR
+    Clients["Clients (Multi-Tab / Voice)"] <-- "Full-Duplex WebSocket<br/>(Turns · Barge-In)" --> Router["Consistent-Hash Router"]
+    Router <-- "Route by session_id" --> Actor["SessionActor (RAM)<br/>(Single-Writer Mailbox)"]
+    Actor <-- "Checkpoint / Rehydrate" --> Storage[("Co-Located Storage<br/>(SQLite WAL)")]
+```
+
 ### Pattern Profile
 
 | Attribute | Value |

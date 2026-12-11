@@ -17,6 +17,14 @@ The **Control Plane + MicroVM Sandbox** pattern—used by production platforms s
 - **Narrow Typed RPC / MCP Bridge:** The Control Plane never shares memory or credentials with the sandbox—it drives the sandbox exclusively over a narrow, audited tool protocol (`fs.write`, `fs.read`, `fs.list`, `exec.python`, `exec.shell`, `sys.inspect`) transported across the isolation boundary (e.g., Firecracker `vsock`, MCP stdio, or `docker exec -i`).
 - **Warm Pool + Ephemeral Teardown:** To eliminate cold-boot latency without sacrificing multi-tenant isolation, the Control Plane pre-boots clean sandboxes in a **Warm Pool** for millisecond claims—and **permanently destroys** every tainted sandbox after its session ends (never recycling a used sandbox across sessions).
 
+```mermaid
+flowchart LR
+    Client["Client"] <-- "POST /tasks & SSE" --> CP["Control Plane<br/>(Agent · Secrets · Policy)"]
+    CP <-- "LLM Inference" --> LLM["External LLM Provider"]
+    CP -- "Typed Tool RPC (Zero Secrets)" --> Sbx["Ephemeral Sandbox<br/>(MicroVM / Air-Gapped Container)"]
+    Sbx -- "stdout / Artifacts" --> CP
+```
+
 ### Pattern Profile
 
 | Attribute | Value |

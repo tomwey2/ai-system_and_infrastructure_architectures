@@ -13,6 +13,14 @@ The **Direct Streaming (Backend-for-Frontend / API Proxy)** pattern solves this 
 - Incoming tokens are **relayed 1:1 to the client over Server-Sent Events (SSE)** on the very same HTTP connection—delivering minimal **Time-To-First-Token (TTFT)** with zero queueing or intermediate serialization hops.
 - The execution lifecycle is **strictly bound to the HTTP connection**: there is no replay buffer or `Last-Event-ID`. If the client disconnects (or clicks *Stop*), the BFF immediately aborts the upstream LLM request so no further tokens are generated or billed.
 
+```mermaid
+flowchart LR
+    Frontend["Frontend"] -- "POST /chat/stream" --> Backend["Backend (BFF)"]
+    Backend -- "SSE Stream" --> Frontend
+    Backend -- "POST /chat/completions" --> Provider["External LLM Provider"]
+    Provider -- "Token Chunks" --> Backend
+```
+
 ### Pattern Profile
 
 | Attribute | Value |

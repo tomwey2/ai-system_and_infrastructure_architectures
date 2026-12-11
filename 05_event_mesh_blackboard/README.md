@@ -16,6 +16,15 @@ The **Event Mesh / Blackboard** pattern—built on durable event backbones such 
 - **The Shared Blackboard (Versioned State Store):** A shared structured document keyed by `case_id` accumulates collective knowledge (triage metadata, specialist findings, operator notes, synthesis, webhook receipts). Concurrent agents merge updates safely using **Optimistic Concurrency Control (Compare-And-Swap / CAS)**—zero distributed locks, zero lost updates.
 - **Choreographed Convergence & Guardrails:** Downstream synthesis activates naturally once all required slots on the Blackboard are populated. Production safety is enforced through **causation/correlation envelopes**, **hop-count loop guards (`max_hops`)**, **idempotent handlers**, **backoff retries**, and **Dead-Letter Queue (DLQ) escalation + replay**.
 
+```mermaid
+flowchart LR
+    Client["Client / Gateway"] -- "Publish Intake (202)" --> Mesh[("Event Mesh<br/>(NATS JetStream)")]
+    Mesh -- "Wildcard Pub/Sub" --> Agents["Autonomous Agents<br/>(No Orchestrator)"]
+    Agents -- "Emit Domain Events" --> Mesh
+    Agents <-- "CAS Read / Merge" --> BB[("Shared Blackboard<br/>(Versioned KV)")]
+    Agents -- "Signed Webhook" --> Client
+```
+
 ### Pattern Profile
 
 | Attribute | Value |

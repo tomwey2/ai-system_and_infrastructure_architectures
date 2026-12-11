@@ -14,6 +14,15 @@ The **Durable Execution** pattern—pioneered by **Temporal** and also implement
 - If a worker crashes, scales down, or deploys mid-run, any healthy worker **deterministically replays** the Event History to reconstruct exact in-memory variables in milliseconds—**never re-executing or re-billing already-completed LLM or tool Activities**.
 - A workflow can pause mid-function on `wait_condition(...)` or a durable timer for **hours, days, or weeks** while occupying **zero worker CPU or RAM**.
 
+```mermaid
+flowchart LR
+    Frontend["Frontend / Reviewer"] -- "POST /workflows & /decision" --> API["Stateless API"]
+    API -- "Status / SSE" --> Frontend
+    API -- "Start · Query · Update" --> Engine[("Durable Engine<br/>(Event History)")]
+    Engine -- "Dispatch Tasks & Replay" --> Worker["Worker Pool<br/>(Workflows & Activities)"]
+    Worker -- "Record Results & Timers" --> Engine
+```
+
 ### Pattern Profile
 
 | Attribute | Value |

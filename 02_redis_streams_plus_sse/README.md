@@ -14,6 +14,16 @@ The **Redis Streams + SSE** pattern implements an **Event-Driven Asynchronous Re
 - Because every SSE `id` maps 1:1 to a Redis Stream ID, clients can reconnect via `Last-Event-ID` to **any backend instance** without losing a single token or state transition.
 - A persistent **System of Record** (e.g., PostgreSQL) stores final results, checkpoints, cost telemetry, and audit logs beyond Redis's TTL window.
 
+```mermaid
+flowchart LR
+    Frontend["Frontend"] -- "POST /runs (202)" --> API["Stateless Backend (API)"]
+    API -- "SSE (Last-Event-ID)" --> Frontend
+    API -- "XADD Commands" --> Redis[("Redis Streams")]
+    Redis -- "XREAD Events" --> API
+    Redis -- "XREADGROUP Jobs" --> Worker["AI Worker Pool"]
+    Worker -- "XADD Events" --> Redis
+```
+
 ### Pattern Profile
 
 | Attribute | Value |

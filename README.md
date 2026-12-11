@@ -42,7 +42,7 @@ Keeping these two layers independent allows you to evolve agent logic without re
 
 | # | Architecture | Typical Runtime | Client Protocol | Core Strength | Typical Use Case | Status |
 | --- | --- | --- | --- | --- | --- | --- |
-| 01 | [**Direct Streaming (BFF)**](./01_direct_streaming/README.md) | Seconds | HTTP / SSE | Minimal complexity & latency | Chat assistants, simple RAG | Overview (WIP) |
+| 01 | [**Direct Streaming (BFF)**](./01_direct_streaming/README.md) | Seconds | HTTP / SSE | Minimal complexity & latency | Chat assistants, simple RAG | Docs & Reference Code |
 | 02 | [**Redis Streams + SSE**](./02_redis_streams_plus_sse/README.md) | Seconds to minutes | REST + Resumable SSE | Stateless backend, seamless reconnects, low infra overhead | Multi-step web agents, structured analysis workflows | Docs & Reference Code |
 | 03 | [**Durable Execution (Temporal / Restate)**](./03_durable_execution/README.md) | Minutes to weeks | REST + SSE / Polling | Deterministic replay, long-lived wait states, strict fault tolerance | Business processes with HITL approvals, mission-critical pipelines | Overview (WIP) |
 | 04 | [**Stateful Actors**](./04_stateful_actors/README.md) | Real-time / persistent | WebSocket / WebRTC | Ultra-low latency, bidirectional interaction | Voice agents, live collaboration, gaming NPCs | Overview (WIP) |
@@ -112,7 +112,7 @@ Reference implementations are designed to stay lightweight and easy to run local
 - **Python 3.12+** managed with [`uv`](https://docs.astral.sh/uv/)
 - **Docker** for infrastructure components (e.g., Redis, Temporal, NATS, or sandboxes)
 
-To try the first complete reference implementation right away, start with [**02 · Redis Streams + SSE**](./02_redis_streams_plus_sse/README.md).
+To try a complete reference implementation right away, start with [**01 · Direct Streaming (BFF)**](./01_direct_streaming/README.md) (zero external dependencies) or [**02 · Redis Streams + SSE**](./02_redis_streams_plus_sse/README.md).
 
 ---
 

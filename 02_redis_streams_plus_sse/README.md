@@ -1,108 +1,95 @@
-# Redis Streams + SSE
+[← Back to Architecture Catalog](../README.md)
 
-This architecture pattern implements an **Event-Driven Asynchronous Request-Reply Architecture**.
-The backend functions as a stateless interface and protocol translator, while Redis Streams serve as both a scalable work queue and a fault-tolerant replay buffer for Server-Sent Events (SSE).
+# 02 · Redis Streams + SSE
 
-Since Redis is primarily designed as a high-speed transport mechanism and short-term buffer, the overall system also requires a persistent storage layer (e.g., PostgreSQL) to act as the system of record for final results, checkpoints, cost tracking, and audit logs.
+## Overview & Problem Statement
 
-## Component Overview and Responsibilities
+Multi-step AI agents—combining retrieval, tool calls, guardrails, and LLM synthesis—routinely run for tens of seconds to several minutes. Tying those runs directly to a single HTTP request causes **proxy timeouts, lost progress on browser refreshes or mobile network drops, and stateful backends that cannot scale horizontally or restart safely**.
 
-| Component | State | Core Responsibilities | Scaling & Operations |
-| --- | --- | --- | --- |
-| Frontend (Client) | UI State | Initiates workflows via REST, consumes SSE streams, renders intermediate steps/token deltas, and manages reconnections (using `Last-Event-ID`) as well as cancellations. | Static hosting / CDN; client-side state machine. |
-| Backend (API & SSE Bridge) | Stateless | Authentication, authorization, input validation, rate limiting, job creation, and translation of Redis stream entries into SSE frames. | Horizontally scalable as needed (containers/serverless); no sticky sessions required. |
-| AI Workflow (Worker) | Stateful (per run) | Consumes jobs via a consumer group, orchestrates LLM calls, tools, and guardrails, writes checkpoints, and emits status and output events. | Independent worker scaling based on queue depth (pending messages). |
-| Redis (Broker & Event Buffer) | In-memory (ephemeral) | Decoupling via command streams, ordered event delivery per run (including replay capability), and a signal channel for cancellations. | Managed Redis / cluster with strict TTLs and `MAXLEN` limits. |
-| Database (System of Record) | Persistent | Stores job metadata, final outputs, workflow checkpoints (e.g., for resumption), and token/cost telemetry. | Relational DB (e.g., PostgreSQL); serves as a fallback after the Redis TTL has expired. |
+Using **Redis Pub/Sub** as a quick fix does not solve this either: Pub/Sub is fire-and-forget, so any brief disconnect or race condition between starting a job and opening the stream permanently drops events.
 
-## Redis Stream Topology
+The **Redis Streams + SSE** pattern implements an **Event-Driven Asynchronous Request-Reply Architecture**:
+- The **API backend stays completely stateless**—it accepts jobs via REST (`202 Accepted`) and translates per-run Redis Stream entries into Server-Sent Events (SSE).
+- **Redis Streams** act as both a durable work queue (via consumer groups) and a short-term, replayable event log per run.
+- Because every SSE `id` maps 1:1 to a Redis Stream ID, clients can reconnect via `Last-Event-ID` to **any backend instance** without losing a single token or state transition.
+- A persistent **System of Record** (e.g., PostgreSQL) stores final results, checkpoints, cost telemetry, and audit logs beyond Redis's TTL window.
 
-The most critical architectural decision for a stateless backend using SSE concerns the return channel from the AI workflow to the frontend. Redis Pub/Sub should not be used for this purpose: if the frontend briefly loses its connection or opens the SSE stream only milliseconds after a job has started (a race condition), any Pub/Sub messages will be lost irretrievably.
+### Pattern Profile
 
-Instead, using a dedicated event stream for each execution solves the problem elegantly while keeping the backend entirely stateless:
+| Attribute | Value |
+| --- | --- |
+| **Typical Runtime** | Seconds to minutes |
+| **Client Protocol** | REST (`POST` / `GET`) + Resumable SSE (`Last-Event-ID`) |
+| **Backend State** | Stateless (no sticky sessions required) |
+| **Core Infrastructure** | Redis Streams + Persistent DB (e.g., PostgreSQL) |
+| **Compatible Control Flows** | DAG Pipelines, Cyclic State Machines, Evaluator-Optimizer, Orchestrator-Worker |
+| **Best For** | Multi-step web agents, research & synthesis workflows, structured AI pipelines |
 
-| Redis Key / Stream | Pattern | Producer | Consumer | Retention / Cleanup |
-| --- | --- | --- | --- | --- |
-| `ai:runs:commands` | Work Queue (Consumer Group) | Backend (`XADD`) | AI Worker Pool (`XREADGROUP` + `XACK`) | `MAXLEN ~ 10000` (sliding window) |
-| `ai:runs:events:{run_id}` | Dedicated event log per job | AI Worker (`XADD`) | Any backend instance (`XREAD BLOCK`) | `MAXLEN ~ 2000` + `EXPIRE` (e.g., 30 min after completion) |
-| `ai:runs:control:{run_id}` | Control channel (Cancel / HITL) | Backend (`SET` / `XADD`) | Active AI worker (polling/checking between steps) | `EXPIRE` aligned with the run |
-| `ai:runs:dlq` | Dead Letter Queue | Watchdog / Worker | Monitoring / Ops process | Longer-term storage for error analysis |
+---
 
-Why this works in a stateless manner: If an SSE connection is interrupted (e.g., due to a network change or a container restart), the frontend reconnects—potentially to any available backend instance—by including the `Last-Event-ID` HTTP header. Since the SSE event ID is identical to the Redis Stream ID (e.g., `1733840123456-0`), the new backend instance can resume reading seamlessly from that exact position.
+## Reference Implementation & Quickstart
 
-## End-to-End Data Flow and Interfaces
+The reference implementation in this directory demonstrates the full pattern—including queue backpressure, token batching, SSE keepalives, gapless `Last-Event-ID` replay, cancellation, and `XAUTOCLAIM` dead-letter handling. *(For simplicity, run metadata is stored in a Redis hash instead of PostgreSQL; production comments mark where database persistence belongs.)*
 
-### Workflow
+### Code Structure
 
-#### 1. Start Workflow (REST)
-`HTTP 202 Accepted` — immediate, non-blocking response. The frontend sends `POST /api/v1/runs` with prompt, parameters, and auth token. The backend validates the input, creates a record in the DB (`status = QUEUED`, unguessable `run_id` as UUIDv4/ULID), writes the job via `XADD` to `ai:runs:commands`, and immediately responds with `202 Accepted`, `run_id`, and `stream_url`.
+| File | Responsibility | Key Mechanisms Shown |
+| --- | --- | --- |
+| [`shared.py`](./shared.py) | Shared contract & config | Stream/key naming, `EventType` enum, `Last-Event-ID` validation, Pydantic schemas |
+| [`api.py`](./api.py) | Stateless FastAPI bridge | `XLEN` backpressure, `202 Accepted` enqueueing, `XREAD BLOCK` → SSE streaming, keepalives, cancel & fallback status endpoints |
+| [`worker.py`](./worker.py) | Async AI workflow worker | Consumer group (`XREADGROUP`/`XACK`), `TokenBatcher`, cooperative cancellation, `XAUTOCLAIM` crash recovery & DLQ |
 
-#### 2. Establishing an SSE Connection
-Authentication must be verified before accessing the stream. The frontend opens the stream via a `GET` request to `/api/v1/runs/{run_id}/events`. The backend verifies that the authenticated user is the owner of the `run_id` and initiates a blocking read loop (`XREAD BLOCK 15000 STREAMS ai:runs:events:{run_id} 0-0`). Any events that the worker may have written prior to the SSE connection are delivered immediately.
+### Run Locally
 
-#### 3. Job Acquisition by an AI Worker
-Load balancing via a consumer group. An available worker retrieves the task using the command `XREADGROUP GROUP ai_workers worker_1 COUNT 1 BLOCK 5000 STREAMS ai:runs:commands >`. It then sets the database status to `RUNNING` and emits the initial status event (`workflow.started`) to `ai:runs:events:{run_id}`.
+Requires **Docker**, **Python 3.12+**, and [`uv`](https://docs.astral.sh/uv/). Run the following from inside `02_redis_streams_plus_sse/`:
 
-#### 4. Workflow Execution and Event Streaming
-Token batching within the worker prevents Redis overload. The worker traverses the nodes of the AI workflow (retrieval, tool calls, LLM generation, guardrails). State transitions (e.g., `step.started`, `tool.executed`) are emitted immediately; LLM token deltas are briefly buffered in the worker (e.g., for 50 ms or 5–10 tokens) and written in batches via `XADD`. The backend then forwards each entry to the frontend as an SSE (Server-Sent Events) frame.
+```bash
+# Terminal 1: Start Redis
+docker run --rm -p 6379:6379 redis:7-alpine
 
-#### 5. Heartbeat and Reconnect Handling
-Protection against proxy and browser timeouts. If `XREAD BLOCK` does not return any new entries within 15 seconds (e.g., during a long-running tool call), the backend sends an SSE comment (`: keepalive\n\n`) to keep the TCP connection open. In the event of a connection loss, the frontend transmits the last received Redis ID as the `Last-Event-ID` upon reconnection.
+# Terminal 2: Start the stateless FastAPI bridge
+uv run uvicorn api:app --reload --port 8000
 
-#### 6. Completion, Persistence, and Cleanup
-After the final step, the worker persists the final result and token metrics in the database, writes the terminal event (`workflow.completed` or `workflow.failed`) to `ai:runs:events:{run_id}`, sets an `EXPIRE` (e.g., 1800 seconds) on the event stream, and acknowledges the original task using `XACK` in `ai:runs:commands`. The backend detects the terminal event and cleanly closes the SSE connection.
-
-### REST Endpoints (Backend)
-
-- `POST /api/v1/runs` – Starts a new AI workflow. Optionally supports an idempotency key header to prevent duplicate clicks/retries.
-- `GET /api/v1/runs/{run_id}/events` – SSE stream (`Content-Type: text/event-stream`, `Cache-Control: no-cache`, `X-Accel-Buffering: no`).
-- `GET /api/v1/runs/{run_id}` – Returns the current state and final result directly from the database (serves as a fallback for page reloads after the Redis TTL has expired).
-- `POST /api/v1/runs/{run_id}/cancel` – Sets the cancellation flag in `ai:runs:control:{run_id}`; the worker checks this flag between workflow steps and during LLM streaming.
-- `POST /api/v1/runs/{run_id}/resume` – (Optional, for human-in-the-loop scenarios) Submits user approvals or responses to queries when the workflow is paused in the `WAITING_FOR_INPUT` state.
-
-### SSE Event Contract
-
-Using a consistent event schema decouples the UI representation from internal changes within the AI workflow. The Redis stream ID is used directly as the SSE `id`:
-
-```text
-id: 1733840123456-0
-event: workflow.state
-data: {"run_id":"01JEX...","step":"research_agent","status":"running","progress":0.4}
-
-id: 1733840123510-0
-event: llm.delta
-data: {"run_id":"01JEX...","step":"synthesis","delta":"The analysis shows ","index":12}
-
-id: 1733840128900-0
-event: workflow.completed
-data: {"run_id":"01JEX...","status":"completed","result_url":"/api/v1/runs/01JEX..."}
+# Terminal 3: Start an AI worker (launch multiple instances to scale horizontally)
+uv run python worker.py
 ```
 
-## Production Readiness: Resilience, Scaling, and Common Pitfalls
+### Try the Core Capabilities
 
-### Choosing an SSE Client (`fetch` Instead of Native `EventSource`)
-The native browser API `EventSource` does not support custom HTTP headers (such as `Authorization: Bearer ...`). Unless `HttpOnly` session cookies are used, it is recommended to employ a `fetch`-based SSE client in the frontend (e.g., `@microsoft/fetch-event-source`), which properly handles authentication headers, retry backoff, and `Last-Event-ID`.
+**1. Start a workflow and stream live events:**
 
-### HTTP/2 and Proxy Configuration
-With HTTP/1.1, browsers limit parallel connections to 6 per domain—otherwise, multiple open tabs would block one another. HTTP/2 eliminates this limit through multiplexing. On reverse proxies (Nginx, Envoy, cloud load balancers), response buffering must be explicitly disabled (using `X-Accel-Buffering: no`); otherwise, SSE chunks may be delayed or fail to arrive altogether.
+```bash
+RUN_ID=$(curl -s -X POST http://localhost:8000/api/v1/runs \
+  -H "Content-Type: application/json" \
+  -d '{"prompt":"Explain Redis Streams for LLM workflows"}' | jq -r .run_id)
 
-### Worker Crashes and Dead Letter Queue (DLQ)
-If an AI worker crashes during processing, the message remains in the consumer group's Pending Entries List (PEL) without an `XACK`. A periodic reclaimer task uses `XAUTOCLAIM` to reassign orphaned jobs after an idle timeout. If the delivery count exceeds a specified limit (e.g., 3 attempts), the reclaimer moves the job to `ai:runs:dlq`, marks it as `FAILED` in the database, and—crucially—writes a `workflow.failed` event to the event stream; otherwise, the frontend would wait until a timeout occurs.
+curl -N "http://localhost:8000/api/v1/runs/${RUN_ID}/events"
+```
 
-### Serverless Timeouts in an SSE Backend
-If the stateless backend runs on a platform with a hard HTTP request timeout (e.g., 5 or 15 minutes), it performs a controlled termination of the SSE stream shortly before the timeout occurs by sending a `stream.reconnect` event. The client then immediately establishes a new connection using the last event ID—a process that remains invisible to the user.
+**2. Test gapless `Last-Event-ID` reconnect (even after restarting FastAPI):**
 
-### Checkpointing for Long-Running AI Workflows
-Since LLM calls are expensive and slow, the workflow should persist its state to the database after each completed step (node). If a worker has to resume a job—for instance, following a crash—it can use `XAUTOCLAIM` to take over the task, starting from the last checkpoint rather than from scratch.
+Copy any `id:` value from the middle of the output above (e.g., `1733840123510-0`) and reconnect—only events strictly newer than that ID are replayed:
 
-### Backpressure and Cost Control
-Before the backend enqueues a new task using `XADD`, it can check the current queue length for `ai:runs:commands` via `XLEN`; in the event of an overload, it can respond proactively with `429 Too Many Requests` or `503 Service Unavailable`.
+```bash
+curl -N -H "Last-Event-ID: 1733840123510-0" \
+  "http://localhost:8000/api/v1/runs/${RUN_ID}/events"
+```
 
-## Software Architecture
+**3. Inspect final status (fallback) or cancel a running job:**
 
-The two Mermaid diagrams below illustrate the architecture from two perspectives: the system topology (components, Redis keys, and data flows) and the chronological sequence of operations, including token batching, heartbeats, and reconnection via `Last-Event-ID`.
+```bash
+# Fallback status / result lookup
+curl -s "http://localhost:8000/api/v1/runs/${RUN_ID}" | jq
 
-### System and Component Architecture
+# Cooperative cancellation while a run is active
+curl -s -X POST "http://localhost:8000/api/v1/runs/${RUN_ID}/cancel" | jq
+```
+
+---
+
+## Architecture & Pattern Breakdown
+
+### System Topology
 
 ```mermaid
 flowchart LR
@@ -148,7 +135,7 @@ flowchart LR
     DB -. "Auth & Fallback GET /runs/{id}" .-> SSE
 ```
 
-### End-to-End Sequence Diagram (Including Reconnect)
+### End-to-End Sequence (Including Reconnect)
 
 ```mermaid
 sequenceDiagram
@@ -166,7 +153,7 @@ sequenceDiagram
 
     par Open SSE stream
         Client->>API: GET /api/v1/runs/{id}/events
-        API->>DB: Auth & Run Check
+        API->>DB: Auth & Run Ownership Check
         API->>Redis: XREAD BLOCK 15s ai:runs:events:{id} 0-0
     and Execute job in worker
         Worker->>Redis: XREADGROUP ai:runs:commands >
@@ -203,34 +190,104 @@ sequenceDiagram
     API-->>Client: SSE workflow.completed & close stream
 ```
 
-## Getting Started
+### Component Responsibilities
 
-1. Start Redis and launch processes (in two terminals):
+| Component | State | Core Responsibilities | Scaling Strategy |
+| --- | --- | --- | --- |
+| **Frontend (Client)** | UI State | Starts runs via REST, consumes SSE frames, renders steps/tokens, handles `Last-Event-ID` reconnects and cancellations. | Static hosting / CDN. |
+| **Backend (API & SSE Bridge)** | Stateless | AuthN/AuthZ, validation, backpressure, enqueueing jobs, translating Redis Stream entries into SSE frames. | Horizontal autoscaling (containers/serverless); zero sticky sessions. |
+| **AI Worker Pool** | Stateful (per run) | Pulls jobs via consumer group, orchestrates LLM calls/tools/guardrails, batches tokens, writes checkpoints, emits events. | Independent scaling based on queue depth (`XPENDING` / `XLEN`). |
+| **Redis** | In-memory (ephemeral) | Command queue, ordered per-run replay buffer, cancellation control key, dead-letter stream. | Managed Redis with strict `MAXLEN` caps and TTLs. |
+| **Database (System of Record)** | Persistent | Stores run metadata, ownership, checkpoints, final outputs, and token/cost telemetry. | Relational DB (e.g., PostgreSQL); fallback after Redis TTL expires. |
 
-```bash
-docker run --rm -p 6379:6379 redis:7-alpine
+### Redis Stream Topology
 
-# Terminal 1: FastAPI Bridge
-uv run uvicorn api:app --reload --port 8000
+A dedicated event stream per run eliminates Pub/Sub race conditions and keeps reconnects completely stateless:
 
-# Terminal 2: AI Worker (can be started multiple times for parallelism)
-uv run python worker.py
+| Redis Key / Stream | Pattern | Producer | Consumer | Retention / Cleanup |
+| --- | --- | --- | --- | --- |
+| `ai:runs:commands` | Work Queue (Consumer Group) | Backend (`XADD`) | Worker Pool (`XREADGROUP` + `XACK`) | `MAXLEN ~ 10000` (sliding window) |
+| `ai:runs:events:{run_id}` | Per-run replay log | AI Worker (`XADD`) | Any Backend (`XREAD BLOCK`) | `MAXLEN ~ 2000` + `EXPIRE` (e.g., 30 min post-completion) |
+| `ai:runs:control:{run_id}` | Control signal (Cancel / HITL) | Backend (`SET` / `XADD`) | Active Worker (checked between steps/tokens) | `EXPIRE` aligned with run |
+| `ai:runs:dlq` | Dead Letter Queue | Reclaimer / Worker | Monitoring / Ops | Retained for inspection & replay |
+
+### End-to-End Lifecycle
+
+1. **Enqueue (`HTTP 202 Accepted`)**: `POST /api/v1/runs` validates input, checks queue depth for backpressure, creates a `QUEUED` run record (with an unguessable UUIDv4/ULID), appends the job to `ai:runs:commands`, and immediately returns `run_id` and `stream_url`.
+2. **Subscribe (`SSE`)**: The client opens `GET /api/v1/runs/{run_id}/events`. After verifying ownership, the backend starts `XREAD BLOCK 15000` from `0-0` (or `Last-Event-ID`). Events emitted before the client connected are replayed immediately.
+3. **Claim**: A worker claims the job via `XREADGROUP`, marks it `RUNNING`, and writes `workflow.started` to `ai:runs:events:{run_id}`.
+4. **Execute & Batch**: State transitions (`step.started`, `tool.executed`) are emitted immediately; LLM token deltas are micro-batched (e.g., every 50–80 ms or 6–10 tokens) via `TokenBatcher` to avoid flooding Redis with single-token writes.
+5. **Keepalive & Reconnect**: If `XREAD BLOCK` times out after 15 s (e.g., during a slow tool call), the backend emits `: keepalive\n\n` so proxies keep the connection alive. On drop, the client reconnects with `Last-Event-ID` to any backend instance.
+6. **Complete & Clean Up**: The worker persists the final result in the database, emits a terminal event (`workflow.completed`, `workflow.failed`, or `workflow.cancelled`), sets `EXPIRE` on the event stream, and calls `XACK`. The SSE bridge sees the terminal event and closes cleanly.
+
+### API & SSE Event Contract
+
+| Endpoint | Purpose |
+| --- | --- |
+| `POST /api/v1/runs` | Start a new workflow (supports an optional idempotency key header). |
+| `GET /api/v1/runs/{run_id}/events` | Resumable SSE stream (`Last-Event-ID`, `X-Accel-Buffering: no`). |
+| `GET /api/v1/runs/{run_id}` | Fetch run state and final result from the System of Record (fallback after Redis TTL). |
+| `POST /api/v1/runs/{run_id}/cancel` | Set `CANCEL` in `ai:runs:control:{run_id}` for cooperative cancellation. |
+| `POST /api/v1/runs/{run_id}/resume` | *(Optional)* Deliver human-in-the-loop input when paused in `WAITING_FOR_INPUT`. |
+
+Using a stable SSE contract decouples UI rendering from internal agent graph refactors:
+
+```text
+id: 1733840123456-0
+event: workflow.state
+data: {"run_id":"01JEX...","step":"research_agent","status":"running","progress":0.4}
+
+id: 1733840123510-0
+event: llm.delta
+data: {"run_id":"01JEX...","step":"synthesis","delta":"The analysis shows ","index":12}
+
+id: 1733840128900-0
+event: workflow.completed
+data: {"run_id":"01JEX...","status":"completed","result_url":"/api/v1/runs/01JEX..."}
 ```
 
-2. Start workflow and live stream:
+---
 
-```bash
-RUN_ID=$(curl -s -X POST http://localhost:8000/api/v1/runs \
-  -H "Content-Type: application/json" \
-  -d '{"prompt":"Explain Redis Streams for LLM workflows"}' | jq -r .run_id)
+## Trade-Offs & Boundaries
 
-curl -N "http://localhost:8000/api/v1/runs/${RUN_ID}/events"
-```
+### Strengths
+- **Stateless API tier**: Zero sticky sessions; backend pods can deploy, autoscale, or crash without killing in-flight workflows.
+- **Gapless reconnects**: Native cursor-based replay handles page reloads, flaky networks, and serverless timeouts transparently.
+- **Low operational footprint**: Only Redis and your existing database—no heavy workflow cluster required.
+- **Independent scaling**: Scale lightweight API/SSE bridges separately from CPU/LLM-bound worker pools.
 
-3. Testing `Last-Event-ID` reconnection:
-Copy any `id:` value from the middle of the previous output (e.g., `1733840123510-0`) and call the endpoint again—even when connecting to a freshly restarted FastAPI instance, only the subsequent events will be delivered:
+### Limitations & Trade-Offs
+- **Manual durability plumbing**: Crash recovery (`XAUTOCLAIM`), step checkpointing, retries, and DLQ handling must be implemented and maintained in application code.
+- **Unidirectional live channel**: SSE is server-to-client only; user interruptions or inputs require separate REST `POST` calls.
+- **Short-term replay window**: Event streams live in Redis RAM and must be bounded by `MAXLEN` and TTLs.
 
-```bash
-curl -N -H "Last-Event-ID: 1733840123510-0" \
-  "http://localhost:8000/api/v1/runs/${RUN_ID}/events"
-```
+### When to Choose Another Pattern
+- **Single-step chat / simple RAG (< 30 s)**: Use [**01 · Direct Streaming (BFF)**](../01_direct_streaming/README.md) to avoid broker and worker overhead.
+- **Multi-hour/day human approvals or strict saga/compensation guarantees**: Upgrade to [**03 · Durable Execution**](../03_durable_execution/README.md) so the engine handles deterministic replay and durable sleep.
+- **Real-time voice (barge-in) or collaborative low-latency sessions**: Use [**04 · Stateful Actors**](../04_stateful_actors/README.md) over WebSockets / WebRTC.
+- **Untrusted generated code or browser automation**: Pair this pattern with [**06 · Control Plane + MicroVM Sandbox**](../06_control_plane_plus_sandbox/README.md).
+
+---
+
+## Failure Modes & Recovery
+
+| Failure Mode | Impact Without Mitigation | Mitigation / Recovery Mechanism |
+| --- | --- | --- |
+| **Client disconnects (network drop / tab reload)** | Lost intermediate steps or tokens | Client reconnects with `Last-Event-ID`; any stateless backend instance replays missed entries from `ai:runs:events:{run_id}`. |
+| **SSE opens after worker starts (race condition)** | Early events dropped (classic Pub/Sub failure) | `XREAD` starts at `0-0`, immediately replaying every event written before the client subscribed. |
+| **API / SSE backend restarts or crashes** | Active SSE connection breaks | Load balancer routes the client's reconnect to any healthy backend pod; `Last-Event-ID` resumes gaplessly. |
+| **Proxy idle timeout / serverless HTTP limit** | Silent stream termination | Backend emits `: keepalive` every 15 s; ahead of hard platform limits, emits `stream.reconnect` for a seamless client reconnect. |
+| **AI worker crashes mid-workflow** | Job orphaned; client hangs forever | Unacknowledged entry stays in the PEL; periodic `XAUTOCLAIM` reassigns it (resuming from the last DB checkpoint). Beyond `MAX_RETRIES`, moves to `ai:runs:dlq` and emits `workflow.failed`. |
+| **Traffic spike / worker backlog** | Redis memory pressure & unbounded latency | `POST /api/v1/runs` enforces an `XLEN` threshold on `ai:runs:commands` and sheds load early with `429` / `503`. |
+| **Redis event stream TTL expires** | Replay stream no longer available | Client falls back to `GET /api/v1/runs/{run_id}` backed by PostgreSQL (System of Record). |
+
+---
+
+## Production Readiness Checklist
+
+- **Use `fetch`-based SSE on the client**: Native browser `EventSource` cannot send custom `Authorization: Bearer` headers. Unless you rely on `HttpOnly` cookies, use a `fetch`-based client (e.g., `@microsoft/fetch-event-source`) with retry backoff and `Last-Event-ID`.
+- **Enable HTTP/2 & disable proxy buffering**: HTTP/1.1 caps browsers at 6 concurrent connections per origin; HTTP/2 removes this limit via multiplexing. Always set `X-Accel-Buffering: no` (and disable response buffering on Nginx/Envoy/ALB) so SSE chunks flush immediately.
+- **Reclaim crashed jobs & always emit a terminal event**: Unacknowledged jobs remain in Redis's Pending Entries List (PEL). Run periodic `XAUTOCLAIM`; when `times_delivered > MAX_RETRIES`, move the entry to `ai:runs:dlq`, mark the DB record `FAILED`, and emit `workflow.failed` so waiting clients do not hang forever.
+- **Handle hard serverless HTTP timeouts gracefully**: If the SSE bridge runs behind a strict request timeout (e.g., 5–15 min), emit a `stream.reconnect` event just before the limit so the client seamlessly reconnects with its `Last-Event-ID`.
+- **Checkpoint between expensive steps**: Persist node outputs to PostgreSQL after each completed step so a reclaimed job resumes from the last checkpoint instead of re-paying for earlier LLM/tool calls.
+- **Enforce backpressure & strict authorization**: Guard `POST /runs` with an `XLEN` ceiling (`429`/`503`) and verify on every `GET /events` and `POST /cancel` that the authenticated caller owns the `run_id`.

@@ -29,17 +29,17 @@ logger = logging.getLogger(__name__)
 
 CONSUMER_NAME = f"{socket.gethostname()}-{os.getpid()}"
 MAX_RETRIES = 3
-RECLAIM_IDLE_MS = 60_000  # Job gilt nach 60s ohne XACK als verwaist
+RECLAIM_IDLE_MS = 60_000  # Consider a job orphaned after 60s without XACK
 
 
 class RunCancelledError(Exception):
-    """Internes Signal für nutzerseitigen Abbruch."""
+    """Internal signal raised when a user cancels an active run."""
 
 
 class TokenBatcher:
     """
-    Sammelt LLM-Tokens und schreibt sie gebündelt nach Redis, sobald entweder
-    `max_tokens` erreicht oder `flush_interval_s` verstrichen sind.
+    Buffers streamed LLM tokens and flushes them as batched Redis stream entries
+    once either `max_tokens` is reached or `flush_interval_s` has elapsed.
     """
 
     def __init__(
@@ -97,13 +97,13 @@ async def check_cancelled(redis: Redis, run_id: str) -> None:
 
 async def mock_llm_stream(prompt: str) -> AsyncIterator[str]:
     """
-    Platzhalter für den echten LLM-Client (z. B. LangGraph astream_events / LiteLLM).
-    Simuliert Token-für-Token-Streaming mit realistischer Latenz.
+    Placeholder for a real LLM client (e.g., LiteLLM, OpenAI SDK, or LangGraph astream_events).
+    Simulates token-by-token streaming with realistic latency.
     """
     response_text = (
-        f"Analyse für '{prompt[:40]}': "
-        "Die Entkopplung über Redis Streams hält das API-Backend zustandslos, "
-        "ermöglicht lückenlose Reconnects per Last-Event-ID und schützt Redis durch Token-Batching."
+        f"Analysis for '{prompt[:40]}': "
+        "Decoupling via Redis Streams keeps the API backend stateless, "
+        "enables gapless reconnects with Last-Event-ID, and protects Redis through token batching."
     )
     for word in response_text.split(" "):
         await asyncio.sleep(0.03)
@@ -111,12 +111,12 @@ async def mock_llm_stream(prompt: str) -> AsyncIterator[str]:
 
 
 async def execute_ai_workflow(redis: Redis, run_id: str, prompt: str, model: str) -> None:
-    logger.info("Starte Workflow (run_id=%s, model=%s)", run_id, model)
+    logger.info("Starting workflow (run_id=%s, model=%s)", run_id, model)
     await redis.hset(meta_key(run_id), mapping={"status": "RUNNING"})
 
     await emit_event(redis, run_id, EventType.WORKFLOW_STARTED, {"run_id": run_id, "status": "running"})
 
-    # Schritt 1: Simulierter Retrieval- / Tool-Step
+    # Step 1: Simulated retrieval / tool execution step
     await check_cancelled(redis, run_id)
     await emit_event(
         redis,
@@ -124,9 +124,9 @@ async def execute_ai_workflow(redis: Redis, run_id: str, prompt: str, model: str
         EventType.STEP_STARTED,
         {"run_id": run_id, "step": "context_retrieval", "progress": 0.25},
     )
-    await asyncio.sleep(1.0)  # Platzhalter für Vector-DB / MCP Tool-Call
+    await asyncio.sleep(1.0)  # Placeholder for vector DB lookup or MCP tool call
 
-    # Schritt 2: LLM-Synthese mit Token-Batching und Cancel-Checks
+    # Step 2: LLM synthesis with token batching and cancellation checks
     await check_cancelled(redis, run_id)
     await emit_event(
         redis,
@@ -144,12 +144,12 @@ async def execute_ai_workflow(redis: Redis, run_id: str, prompt: str, model: str
             full_output.append(token)
             await batcher.add(token)
     finally:
-        # Restliche gepufferte Tokens immer ausliefern (auch bei Fehler/Abbruch)
+        # Always flush remaining buffered tokens (even on error or cancellation)
         await batcher.flush()
 
     final_text = "".join(full_output).strip()
 
-    # In Produktion: Finales Ergebnis + Token-Kosten transaktional in PostgreSQL sichern
+    # In production: persist final result and token/cost telemetry transactionally in PostgreSQL
     await redis.hset(meta_key(run_id), mapping={"status": "COMPLETED", "result": final_text})
 
     await emit_event(
@@ -168,30 +168,30 @@ async def process_entry(redis: Redis, entry_id: str, fields: dict[str, str]) -> 
     try:
         await execute_ai_workflow(redis, run_id, prompt, model)
     except RunCancelledError:
-        logger.info("Workflow abgebrochen (run_id=%s)", run_id)
+        logger.info("Workflow cancelled (run_id=%s)", run_id)
         await redis.hset(meta_key(run_id), mapping={"status": "CANCELLED"})
         await emit_event(redis, run_id, EventType.WORKFLOW_CANCELLED, {"run_id": run_id, "status": "cancelled"})
     except Exception as exc:
-        logger.exception("Workflow fehlgeschlagen (run_id=%s)", run_id)
+        logger.exception("Workflow failed (run_id=%s)", run_id)
         await redis.hset(meta_key(run_id), mapping={"status": "FAILED", "error": str(exc)})
         await emit_event(
             redis,
             run_id,
             EventType.WORKFLOW_FAILED,
-            {"run_id": run_id, "status": "failed", "error": "Interner Workflow-Fehler"},
+            {"run_id": run_id, "status": "failed", "error": "Internal workflow error"},
         )
     finally:
-        # TTL auf Event-Stream setzen, damit Redis-RAM nach dem Replay-Fenster frei wird
+        # Apply TTL to the event stream so Redis memory is reclaimed after the replay window
         await redis.expire(event_stream_key(run_id), EVENT_STREAM_TTL_SECONDS)
-        # Nachricht erst nach vollständigem Abschluss / Fehlerbehandlung quittieren
+        # Acknowledge only after full completion or error handling
         await redis.xack(COMMAND_STREAM, WORKER_GROUP, entry_id)
 
 
 async def reclaim_orphaned_jobs(redis: Redis) -> None:
     """
-    Übernimmt verwaiste Nachrichten abgestürzter Worker via XAUTOCLAIM.
-    Überschreitet ein Job MAX_RETRIES, landet er in der DLQ und das Frontend
-    erhält zwingend ein workflow.failed-Event.
+    Reclaims orphaned messages from crashed workers via XAUTOCLAIM.
+    If a job exceeds MAX_RETRIES, it is moved to the DLQ and a terminal
+    workflow.failed event is emitted so connected clients do not hang.
     """
     _, claimed_messages, _ = await redis.xautoclaim(
         name=COMMAND_STREAM,
@@ -209,25 +209,26 @@ async def reclaim_orphaned_jobs(redis: Redis) -> None:
 
         if delivery_count > MAX_RETRIES:
             run_id = fields.get("run_id", "unknown")
-            logger.error("Job %s überschreitet MAX_RETRIES -> DLQ", run_id)
+            logger.error("Job %s exceeded MAX_RETRIES -> moving to DLQ", run_id)
             await redis.xadd(DLQ_STREAM, fields={**fields, "original_id": entry_id})
+            await redis.hset(meta_key(run_id), mapping={"status": "FAILED", "error": "Maximum retries exceeded"})
             await emit_event(
                 redis,
                 run_id,
                 EventType.WORKFLOW_FAILED,
-                {"run_id": run_id, "status": "failed", "error": "Maximale Wiederholungen überschritten"},
+                {"run_id": run_id, "status": "failed", "error": "Maximum retries exceeded"},
             )
             await redis.expire(event_stream_key(run_id), EVENT_STREAM_TTL_SECONDS)
             await redis.xack(COMMAND_STREAM, WORKER_GROUP, entry_id)
         else:
-            logger.warning("Übernehme verwaisten Job %s (Versuch %d)", entry_id, delivery_count)
+            logger.warning("Reclaiming orphaned job %s (attempt %d)", entry_id, delivery_count)
             await process_entry(redis, entry_id, fields)
 
 
 async def ensure_consumer_group(redis: Redis) -> None:
     try:
         await redis.xgroup_create(COMMAND_STREAM, WORKER_GROUP, id="0", mkstream=True)
-        logger.info("Consumer Group '%s' erstellt", WORKER_GROUP)
+        logger.info("Created consumer group '%s'", WORKER_GROUP)
     except ResponseError as exc:
         if "BUSYGROUP" not in str(exc):
             raise
@@ -242,12 +243,12 @@ async def main() -> None:
     for sig in (signal.SIGINT, signal.SIGTERM):
         loop.add_signal_handler(sig, stop_event.set)
 
-    logger.info("Worker '%s' bereit und wartet auf Jobs...", CONSUMER_NAME)
+    logger.info("Worker '%s' ready and waiting for jobs...", CONSUMER_NAME)
     last_reclaim = time.monotonic()
 
     try:
         while not stop_event.is_set():
-            # Periodisch nach abgestürzten Jobs suchen (alle 30s)
+            # Periodically scan for orphaned jobs from crashed workers (every 30s)
             if time.monotonic() - last_reclaim > 30:
                 await reclaim_orphaned_jobs(redis)
                 last_reclaim = time.monotonic()
@@ -266,7 +267,7 @@ async def main() -> None:
             for entry_id, fields in messages:
                 await process_entry(redis, entry_id, fields)
     finally:
-        logger.info("Worker fährt sauber herunter...")
+        logger.info("Worker shutting down cleanly...")
         await redis.aclose()
 
 

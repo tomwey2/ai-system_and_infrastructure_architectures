@@ -9,7 +9,7 @@ from fastapi import FastAPI, Header, HTTPException, Request, status
 from fastapi.responses import StreamingResponse
 from redis.asyncio import ConnectionPool, Redis
 
-from redis_streams_plus_sse.shared import (
+from shared import (
     COMMAND_STREAM,
     COMMAND_STREAM_MAXLEN,
     EVENT_STREAM_TTL_SECONDS,
@@ -18,6 +18,7 @@ from redis_streams_plus_sse.shared import (
     TERMINAL_EVENTS,
     RunCreateRequest,
     RunCreateResponse,
+    RunStatusResponse,
     control_key,
     event_stream_key,
     meta_key,
@@ -33,7 +34,7 @@ async def lifespan(app: FastAPI):
     pool = ConnectionPool.from_url(
         REDIS_URL,
         decode_responses=True,
-        max_connections=200,  # Dimensionieren nach max. parallelen SSE-Streams pro Instanz
+        max_connections=200,  # Size according to max concurrent SSE streams per instance
     )
     app.state.redis = Redis(connection_pool=pool)
     yield
@@ -44,7 +45,7 @@ app = FastAPI(title="AI Workflow Stateless Bridge", lifespan=lifespan)
 
 
 def format_sse(event_id: str, event_type: str, data: str) -> str:
-    """Formatiert einen Eintrag exakt nach SSE-Spezifikation."""
+    """Format an entry strictly according to the Server-Sent Events (SSE) specification."""
     return f"id: {event_id}\nevent: {event_type}\ndata: {data}\n\n"
 
 
@@ -56,17 +57,17 @@ def format_sse(event_id: str, event_type: str, data: str) -> str:
 async def create_run(payload: RunCreateRequest, request: Request):
     redis: Redis = request.app.state.redis
 
-    # Einfacher Backpressure-Schutz gegen überlaufende Worker-Queues
+    # Basic backpressure protection against overflowing worker queues
     queue_len = await redis.xlen(COMMAND_STREAM)
     if queue_len >= COMMAND_STREAM_MAXLEN:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="System ausgelastet. Bitte später erneut versuchen.",
+            detail="System overloaded. Please try again later.",
         )
 
     run_id = uuid.uuid4().hex
 
-    # In Produktion: Persistenter INSERT in PostgreSQL (status='QUEUED', owner_id=...)
+    # In production: persist this record in PostgreSQL (status='QUEUED', owner_id=...)
     await redis.hset(meta_key(run_id), mapping={"status": "QUEUED", "model": payload.model})
     await redis.expire(meta_key(run_id), EVENT_STREAM_TTL_SECONDS * 2)
 
@@ -88,11 +89,30 @@ async def create_run(payload: RunCreateRequest, request: Request):
     )
 
 
+@app.get("/api/v1/runs/{run_id}", response_model=RunStatusResponse)
+async def get_run_status(run_id: str, request: Request):
+    """Fallback endpoint to retrieve run state and final result (e.g., after Redis TTL expiry)."""
+    redis: Redis = request.app.state.redis
+
+    # In production: query PostgreSQL and verify user ownership
+    meta = await redis.hgetall(meta_key(run_id))
+    if not meta:
+        raise HTTPException(status_code=404, detail="Run not found or expired")
+
+    return RunStatusResponse(
+        run_id=run_id,
+        status=meta.get("status", "UNKNOWN"),
+        model=meta.get("model"),
+        result=meta.get("result"),
+        error=meta.get("error"),
+    )
+
+
 @app.post("/api/v1/runs/{run_id}/cancel", status_code=status.HTTP_202_ACCEPTED)
 async def cancel_run(run_id: str, request: Request):
     redis: Redis = request.app.state.redis
     if not await redis.exists(meta_key(run_id)):
-        raise HTTPException(status_code=404, detail="Run nicht gefunden")
+        raise HTTPException(status_code=404, detail="Run not found")
 
     await redis.set(control_key(run_id), "CANCEL", ex=EVENT_STREAM_TTL_SECONDS)
     return {"run_id": run_id, "cancel_requested": True}
@@ -106,10 +126,10 @@ async def stream_run_events(
 ):
     redis: Redis = request.app.state.redis
 
-    # In Produktion: Auth-Prüfung (gehört run_id dem angemeldeten Nutzer?) + DB-Check
+    # In production: authenticate user and verify run ownership against PostgreSQL
     meta = await redis.hgetall(meta_key(run_id))
     if not meta:
-        raise HTTPException(status_code=404, detail="Run nicht gefunden oder abgelaufen")
+        raise HTTPException(status_code=404, detail="Run not found or expired")
 
     try:
         cursor = validate_stream_id(last_event_id)
@@ -121,16 +141,16 @@ async def stream_run_events(
     async def event_generator() -> AsyncIterator[str]:
         nonlocal cursor
         try:
-            # Initialer SSE-Retry-Hinweis für den Browser (3 Sekunden Backoff)
+            # Initial SSE retry hint for the client (3-second backoff)
             yield "retry: 3000\n\n"
 
             while True:
                 if await request.is_disconnected():
-                    logger.info("Client hat SSE getrennt (run_id=%s)", run_id)
+                    logger.info("Client disconnected from SSE stream (run_id=%s)", run_id)
                     break
 
-                # XREAD liefert strikt Einträge mit ID > cursor (exklusiv).
-                # Bei '0-0' werden alle bisherigen Events ab Start nachgeliefert.
+                # XREAD strictly returns entries with ID > cursor (exclusive).
+                # Passing '0-0' replays all events emitted since the start of the run.
                 entries = await redis.xread(
                     streams={stream_key: cursor},
                     count=50,
@@ -138,7 +158,7 @@ async def stream_run_events(
                 )
 
                 if not entries:
-                    # Timeout ohne neue Events -> SSE-Kommentar als Keepalive senden
+                    # Timeout with no new events -> send SSE comment as keepalive
                     yield ": keepalive\n\n"
                     continue
 
@@ -151,11 +171,11 @@ async def stream_run_events(
                     yield format_sse(entry_id, event_type, data)
 
                     if event_type in TERMINAL_EVENTS:
-                        logger.info("Terminales Event '%s' ausgeliefert (run_id=%s)", event_type, run_id)
+                        logger.info("Delivered terminal event '%s' (run_id=%s)", event_type, run_id)
                         return
 
         except asyncio.CancelledError:
-            logger.info("SSE-Stream abgebrochen (run_id=%s)", run_id)
+            logger.info("SSE stream cancelled (run_id=%s)", run_id)
             raise
 
     return StreamingResponse(
@@ -164,6 +184,6 @@ async def stream_run_events(
         headers={
             "Cache-Control": "no-cache, no-transform",
             "Connection": "keep-alive",
-            "X-Accel-Buffering": "no",  # Verhindert Pufferung in Nginx / Cloud Proxies
+            "X-Accel-Buffering": "no",  # Disable buffering in Nginx / cloud reverse proxies
         },
     )

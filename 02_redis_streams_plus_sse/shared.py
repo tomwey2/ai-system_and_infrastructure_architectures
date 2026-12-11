@@ -2,6 +2,7 @@
 import os
 import re
 from enum import StrEnum
+
 from pydantic import BaseModel, Field
 
 REDIS_URL = os.getenv("REDIS_URL", "redis://localhost:6379/0")
@@ -12,8 +13,8 @@ WORKER_GROUP = "ai_workers"
 
 EVENT_STREAM_MAXLEN = 2000
 COMMAND_STREAM_MAXLEN = 10000
-EVENT_STREAM_TTL_SECONDS = 1800  # 30 Minuten Replay-Fenster nach Abschluss
-SSE_HEARTBEAT_MS = 15_000        # 15 Sekunden Block-Timeout -> Keepalive
+EVENT_STREAM_TTL_SECONDS = 1800  # 30-minute replay window after completion
+SSE_HEARTBEAT_MS = 15_000        # 15-second XREAD block timeout -> SSE keepalive
 
 STREAM_ID_PATTERN = re.compile(r"^\d+-\d+$")
 
@@ -27,11 +28,13 @@ class EventType(StrEnum):
     WORKFLOW_CANCELLED = "workflow.cancelled"
 
 
-TERMINAL_EVENTS: frozenset[str] = frozenset({
-    EventType.WORKFLOW_COMPLETED,
-    EventType.WORKFLOW_FAILED,
-    EventType.WORKFLOW_CANCELLED,
-})
+TERMINAL_EVENTS: frozenset[str] = frozenset(
+    {
+        EventType.WORKFLOW_COMPLETED,
+        EventType.WORKFLOW_FAILED,
+        EventType.WORKFLOW_CANCELLED,
+    }
+)
 
 
 def event_stream_key(run_id: str) -> str:
@@ -47,11 +50,11 @@ def meta_key(run_id: str) -> str:
 
 
 def validate_stream_id(raw_id: str | None) -> str:
-    """Validiert Last-Event-ID. Fallback '0-0' liefert den gesamten Stream ab Start."""
+    """Validate Last-Event-ID. Defaults to '0-0' to replay the entire stream from the start."""
     if not raw_id:
         return "0-0"
     if not STREAM_ID_PATTERN.match(raw_id):
-        raise ValueError(f"Ungültige Redis Stream ID: {raw_id}")
+        raise ValueError(f"Invalid Redis stream ID: {raw_id}")
     return raw_id
 
 
@@ -64,3 +67,11 @@ class RunCreateResponse(BaseModel):
     run_id: str
     status: str
     stream_url: str
+
+
+class RunStatusResponse(BaseModel):
+    run_id: str
+    status: str
+    model: str | None = None
+    result: str | None = None
+    error: str | None = None
